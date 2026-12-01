@@ -6,6 +6,7 @@
 #include <esp_ota_ops.h>
 
 #include "display.h"
+#include "light.h"
 #include "updater.h"
 #include "version.h"
 #include "wifi_setup.h"
@@ -39,6 +40,13 @@ void handleRoot() {
   p += "<tr><td>Firmware</td><td>" + String(fwVersion()) + " (" + updater::bootState() + ", slot " +
        (run ? run->label : "?") + ")</td></tr>";
   p += "<tr><td>Updates</td><td>" + lastCheck + "</td></tr>";
+  if (!updater::rolledBack().isEmpty())
+    p += "<tr><td>Rolled back</td><td><b>" + updater::rolledBack() +
+         "</b> did not run 60 s, so Kapselwerk went back to " + fwVersion() + "</td></tr>";
+  p += "<tr><td>Light</td><td>" +
+       (light::present() ? String(light::lux(), 1) + " lux, " + (light::night() ? "night (red, dim)" : "day")
+                         : String("no sensor")) +
+       "</td></tr>";
   p += "<tr><td>Wi-Fi</td><td>" + WiFi.SSID() + ", " + String(WiFi.RSSI()) + " dBm, " +
        WiFi.localIP().toString() + "</td></tr>";
   p += "<tr><td>Up</td><td>" + uptime() + "</td></tr>";

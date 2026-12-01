@@ -13,6 +13,7 @@ bool faceDrawn = false;
 char lastTime[6] = "";
 char lastDate[24] = "";
 bool lastSynced = false;
+bool nightMode = false;
 
 const uint16_t kBlack = 0, kCream = Gc9b72::rgb(240, 225, 190), kGrey = Gc9b72::rgb(110, 110, 110),
                kRed = Gc9b72::rgb(230, 70, 40);
@@ -67,14 +68,27 @@ void progress(int pct) {
   lcd.fillRect(82, 267, 196 * pct / 100, 10, kRed);
 }
 
+void setNight(bool on) {
+  if (on != nightMode) {
+    nightMode = on;
+    faceDrawn = false;  // redraw in the new colours
+  }
+}
+bool night() { return nightMode; }
+
 void invalidate() {
   faceDrawn = false;
 }
 
 void clock(const struct tm& t, bool synced) {
+  // Night: everything red, nothing blue or white to wake dark-adapted eyes.
+  const uint16_t cTime = nightMode ? Gc9b72::rgb(170, 0, 0) : kCream;
+  const uint16_t cDate = nightMode ? Gc9b72::rgb(90, 0, 0) : kRed;
+  const uint16_t cRing = nightMode ? Gc9b72::rgb(45, 0, 0) : kGrey;
+  const uint16_t cIdle = nightMode ? Gc9b72::rgb(70, 0, 0) : kGrey;
   if (!faceDrawn) {
     lcd.fill(kBlack);
-    lcd.fillCircle(180, 180, 179, kGrey);  // thin ring on the edge of the glass
+    lcd.fillCircle(180, 180, 179, cRing);  // thin ring on the edge of the glass
     lcd.fillCircle(180, 180, 176, kBlack);
     lastTime[0] = lastDate[0] = 0;
     faceDrawn = true;
@@ -84,7 +98,7 @@ void clock(const struct tm& t, bool synced) {
   if (strcmp(hm, lastTime) != 0 || synced != lastSynced) {
     blankBand(120, 80);
     // 5 chars x 6 px x scale 10 = 300 px wide, 70 px tall
-    textCentred(125, synced ? hm : "--:--", 10, kCream);
+    textCentred(125, synced ? hm : "--:--", 10, cTime);
     strcpy(lastTime, hm);
   }
   static const char* kDays[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
@@ -95,7 +109,7 @@ void clock(const struct tm& t, bool synced) {
   else snprintf(date, sizeof(date), "SETTING THE TIME");
   if (strcmp(date, lastDate) != 0 || synced != lastSynced) {
     blankBand(225, 30);
-    textCentred(228, date, 3, synced ? kRed : kGrey);
+    textCentred(228, date, 3, synced ? cDate : cIdle);
     strcpy(lastDate, date);
   }
   lastSynced = synced;

@@ -1,6 +1,7 @@
 #include "updater.h"
 
 #include <HTTPClient.h>
+#include <Preferences.h>
 #include <HTTPUpdate.h>
 #include <Update.h>
 #include <WiFiClientSecure.h>
@@ -18,6 +19,18 @@ namespace updater {
 namespace {
 bool confirmed = false;
 const char* state = "confirmed";
+String rollback;
+bool rollbackRead = false;
+
+// What is being tried: saved just before restarting into a new build, cleared
+// once that build is marked good. Still set at a later start while a
+// different build runs = the bootloader rolled it back.
+void setTrying(const String& what) {
+  Preferences p;
+  p.begin("update", false);
+  p.putString("trying", what);
+  p.end();
+}
 
 // "v1.2.3" -> 1002003; anything unparsable -> -1.
 long versionNumber(const String& tag) {
@@ -89,6 +102,7 @@ String install(const String& tag) {
   });
   t_httpUpdate_return ret = httpUpdate.update(tls, url);
   if (ret == HTTP_UPDATE_OK) {
+    setTrying(tag);
     display::message("UPDATED", tag.c_str(), "restarting");
     Serial.println("Update installed, restarting");
     delay(1500);
@@ -113,6 +127,7 @@ bool uploadWrite(uint8_t* data, size_t len) {
 
 String uploadEnd() {
   if (!Update.end(true)) return Update.errorString();
+  setTrying("an upload");
   display::message("UPDATED", "from the web page", "restarting");
   return "";
 }
@@ -134,6 +149,23 @@ const char* bootState() {
   return state;
 }
 
+String rolledBack() {
+  if (!rollbackRead) {
+    rollbackRead = true;
+    Preferences p;
+    p.begin("update", true);
+    String trying = p.getString("trying", "");
+    p.end();
+    // A pending build is the one being tried; anything else running means it was rolled back.
+    if (!trying.isEmpty() && strcmp(bootState(), "pending") != 0 && trying != fwVersion()) {
+      rollback = trying;
+      setTrying("");
+      Serial.printf("Rolled back: %s did not run 60 s, back on %s\n", trying.c_str(), fwVersion());
+    }
+  }
+  return rollback;
+}
+
 void confirmLoop() {
   bootState();
   if (confirmed || millis() < 60000) return;
@@ -141,6 +173,7 @@ void confirmLoop() {
     Serial.println("This build ran 60 s: marked good, no rollback");
     state = "confirmed";
   }
+  setTrying("");
   confirmed = true;
 }
 }  // namespace updater

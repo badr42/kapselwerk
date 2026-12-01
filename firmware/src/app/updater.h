@@ -30,4 +30,7 @@ String uploadEnd();
 void confirmLoop();
 // "pending" (on probation), "confirmed", or "factory".
 const char* bootState();
+// If the last update was rolled back, which one ("v0.2.0", "an upload");
+// empty otherwise. Read once at start.
+String rolledBack();
 }  // namespace updater

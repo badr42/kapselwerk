@@ -6,8 +6,12 @@
 // brief §7 (date, prayer, Hijri, weather, prices, photos, radar...) arrive as
 // updates on top of this.
 //
-// Knobs for now: turn NEXT = screen brightness; press NEXT = show the
-// address, version and update state for 8 s. RADAR does nothing yet.
+// Knobs for now: turn NEXT = screen brightness (day and night are kept
+// apart); press NEXT = show the address, version and update state for 8 s.
+// RADAR does nothing yet.
+//
+// Night mode (Badr, 2 Dec): when the light sensor says the room is dark, the
+// clock turns red and the backlight drops to the night level.
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -15,6 +19,7 @@
 
 #include "display.h"
 #include "knobs.h"
+#include "light.h"
 #include "pins.h"
 #include "updater.h"
 #include "version.h"
@@ -24,6 +29,13 @@
 namespace {
 bool online = false;
 uint32_t infoUntil = 0;
+int dayLevel = 200, nightLevel = 12;  // backlight, 0..255
+
+void applyMode() {
+  bool n = light::night();
+  display::setNight(n);
+  display::brightness(n ? nightLevel : dayLevel);
+}
 
 bool timeSynced(struct tm& t) {
   time_t now = time(nullptr);
@@ -64,10 +76,12 @@ void setup() {
 
   Serial.begin(115200);
   Serial.printf("\nKapselwerk %s (%s)\n", fwVersion(), updater::bootState());
+  updater::rolledBack();  // logs it once if the last update was undone
 
   display::begin();
   display::message("KAPSELWERK", fwVersion());
   knobs::begin();
+  light::begin();
 
   online = wifi::connectSaved();
   if (!online) {
@@ -95,8 +109,14 @@ void loop() {
   web::loop();
   if (web::takeUpdateRequest()) runUpdate(true);
 
+  light::loop();
+  if (light::night() != display::night()) applyMode();
   int turns = knobs::takeTurns();
-  if (turns) display::brightness(display::brightness() + turns * 16);
+  if (turns) {
+    int& lvl = light::night() ? nightLevel : dayLevel;
+    lvl = constrain(lvl + turns * (light::night() ? 2 : 16), 8, 255);
+    display::brightness(lvl);
+  }
   if (knobs::next() == knobs::Press::Short) showInfo();
   knobs::radar();  // read so it debounces; no job yet
 
