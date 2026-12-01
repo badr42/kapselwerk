@@ -52,6 +52,16 @@ void handleRoot() {
   p += "<tr><td>Up</td><td>" + uptime() + "</td></tr>";
   p += "<tr><td>Memory</td><td>" + String(ESP.getFreeHeap() / 1024) + " KB free, PSRAM " +
        String(ESP.getFreePsram() / 1024) + " KB free</td></tr></table>";
+  if (light::present()) {
+    p += "<h3>Night mode</h3><form method=post action=/light>"
+         "Red and dim below <input name=night type=number step=0.1 min=0 style='width:80px' value=" +
+         String(light::nightOn(), 1) +
+         "> lux, back to day above <input name=day type=number step=0.1 min=0 style='width:80px' value=" +
+         String(light::dayOn(), 1) +
+         "> lux. <button class=plain>Save</button></form>"
+         "<p>The reading above is live: reload to see it change. Set the first a little above what the room "
+         "reads with the lights off, the second a little below what it reads with them on.</p>";
+  }
   p += "<h3>Update</h3><form method=post action=/update/check><button>Update now</button></form>"
        "<p>Checks github.com/" KAPSEL_REPO " for a newer release and installs it.</p>"
        "<form method=post action=/update/upload enctype=multipart/form-data>"
@@ -103,6 +113,13 @@ void begin() {
           uploadError = "upload aborted";
         }
       });
+  server.on("/light", HTTP_POST, [] {
+    float n = server.arg("night").toFloat(), d = server.arg("day").toFloat();
+    if (light::setLevels(n, d))
+      reply("Saved: night below " + String(n, 1) + " lux, day above " + String(d, 1) + " lux.", 3);
+    else
+      reply("Not saved: the night level must be lower than the day level (both 0 to 1000 lux).", 0);
+  });
   server.on("/restart", HTTP_POST, [] {
     reply("Restarting; this page reloads in 15 s.", 15);
     delay(500);

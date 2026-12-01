@@ -14,6 +14,7 @@
 // clock turns red and the backlight drops to the night level.
 
 #include <Arduino.h>
+#include <Preferences.h>
 #include <WiFi.h>
 #include <time.h>
 
@@ -29,7 +30,24 @@
 namespace {
 bool online = false;
 uint32_t infoUntil = 0;
-int dayLevel = 200, nightLevel = 12;  // backlight, 0..255
+int dayLevel = 200, nightLevel = 12;  // backlight, 0..255; saved
+uint32_t levelChangedAt = 0;           // save a few seconds after the knob stops
+
+void loadLevels() {
+  Preferences p;
+  p.begin("display", true);
+  dayLevel = p.getInt("day", dayLevel);
+  nightLevel = p.getInt("night", nightLevel);
+  p.end();
+}
+
+void saveLevels() {
+  Preferences p;
+  p.begin("display", false);
+  p.putInt("day", dayLevel);
+  p.putInt("night", nightLevel);
+  p.end();
+}
 
 void applyMode() {
   bool n = light::night();
@@ -78,7 +96,9 @@ void setup() {
   Serial.printf("\nKapselwerk %s (%s)\n", fwVersion(), updater::bootState());
   updater::rolledBack();  // logs it once if the last update was undone
 
+  loadLevels();
   display::begin();
+  display::brightness(dayLevel);
   display::message("KAPSELWERK", fwVersion());
   knobs::begin();
   light::begin();
@@ -116,6 +136,11 @@ void loop() {
     int& lvl = light::night() ? nightLevel : dayLevel;
     lvl = constrain(lvl + turns * (light::night() ? 2 : 16), 8, 255);
     display::brightness(lvl);
+    levelChangedAt = millis();
+  }
+  if (levelChangedAt && millis() - levelChangedAt > 3000) {
+    levelChangedAt = 0;
+    saveLevels();
   }
   if (knobs::next() == knobs::Press::Short) showInfo();
   knobs::radar();  // read so it debounces; no job yet

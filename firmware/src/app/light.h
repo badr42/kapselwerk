@@ -1,21 +1,30 @@
 // Ambient light from the GY-302 (BH1750, I²C 0x23), behind the orange star
 // on the front panel, and the night-mode decision made from it.
 //
-// Night mode: the room has been dark (under kNightOnLux) for a while -> the
+// Night mode: the room has been darker than nightOn() for a while -> the
 // clock turns red and the backlight goes down; it ends once the room has been
-// bright (over kNightOffLux) for a while. The gap and the delays stop it
-// flickering at dusk or when a hand passes over the star.
+// brighter than dayOn() for a while. The gap and the delay stop it flickering
+// at dusk or when a hand passes over the star.
+//
+// Both levels are settings (saved, editable on the web page): the star's small
+// hole lets through far less light than the bare sensor on the bench, so they
+// need tuning once it is in the case. Defaults mean "lights off" (2 Dec: a dim
+// evening room read under 10 lux and kept the first version stuck in night).
 #pragma once
 #include <Arduino.h>
 
 namespace light {
-constexpr float kNightOnLux = 3.0f;
-constexpr float kNightOffLux = 10.0f;
 constexpr uint32_t kHoldMs = 8000;  // the level must hold this long to switch
 
-bool begin();      // false if no sensor answers
+bool begin();      // false if no sensor answers; loads the saved levels
 void loop();       // reads every 500 ms
 bool present();
 float lux();       // smoothed; -1 if no sensor
 bool night();
+
+float nightOn();   // go to night below this (lux)
+float dayOn();     // back to day above this (lux)
+// Saves new levels. Returns false (and changes nothing) unless
+// 0 <= nightBelow < dayAbove <= 1000.
+bool setLevels(float nightBelow, float dayAbove);
 }  // namespace light

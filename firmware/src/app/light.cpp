@@ -1,5 +1,6 @@
 #include "light.h"
 
+#include <Preferences.h>
 #include <Wire.h>
 
 #include "pins.h"
@@ -10,6 +11,7 @@ bool ok = false;
 bool isNight = false;
 float smooth = -1;
 uint32_t lastRead = 0, condSince = 0;
+float onBelow = 1.5f, offAbove = 4.0f;  // defaults: night once the lights are off
 
 bool command(uint8_t c) {
   Wire.beginTransmission(pins::kBh1750Addr);
@@ -22,6 +24,11 @@ bool begin() {
   Wire.begin(pins::kI2cSda, pins::kI2cScl, 400000);
   Wire.setTimeOut(20);
   // power on, then continuous high-resolution mode (1 lx, 120 ms per reading)
+  Preferences p;
+  p.begin("light", true);
+  onBelow = p.getFloat("night", onBelow);
+  offAbove = p.getFloat("day", offAbove);
+  p.end();
   ok = command(0x01) && command(0x10);
   Serial.printf("Light sensor %s\n", ok ? "found at 0x23" : "not found: night mode off");
   return ok;
@@ -35,7 +42,7 @@ void loop() {
   smooth = smooth < 0 ? v : smooth * 0.7f + v * 0.3f;
 
   // The condition that would flip the mode; it has to hold kHoldMs.
-  bool wantFlip = isNight ? smooth > kNightOffLux : smooth < kNightOnLux;
+  bool wantFlip = isNight ? smooth > offAbove : smooth < onBelow;
   if (!wantFlip) {
     condSince = 0;
   } else if (!condSince) {
@@ -50,4 +57,20 @@ void loop() {
 bool present() { return ok; }
 float lux() { return ok ? smooth : -1; }
 bool night() { return isNight; }
+float nightOn() { return onBelow; }
+float dayOn() { return offAbove; }
+
+bool setLevels(float nightBelow, float dayAbove) {
+  if (!(nightBelow >= 0 && nightBelow < dayAbove && dayAbove <= 1000)) return false;
+  onBelow = nightBelow;
+  offAbove = dayAbove;
+  condSince = 0;
+  Preferences p;
+  p.begin("light", false);
+  p.putFloat("night", onBelow);
+  p.putFloat("day", offAbove);
+  p.end();
+  Serial.printf("Night below %.1f lux, day above %.1f lux\n", onBelow, offAbove);
+  return true;
+}
 }  // namespace light
