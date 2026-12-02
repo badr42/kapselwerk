@@ -10,6 +10,7 @@
 #include "data.h"
 #include "display.h"
 #include "fonts_inter.h"
+#include "alarm.h"
 #include "photos.h"
 #include "settings.h"
 
@@ -561,7 +562,89 @@ void nightDetail(const struct tm& now, bool synced) {
     cv().text(180, 232, b, kLight15, c.dim, Canvas::Centre, 3);
     cv().text(180, 256, weatherWord(w.forecast[0].code), kLight13, c.dim, Canvas::Centre, 4);
   }
-  cv().text(180, 292, "NO ALARM SET", kLight13, c.faint, Canvas::Centre, 4);  // alarms: v0.7
+  time_t a = wake::next();
+  char line[40] = "NO ALARM SET";
+  if (a) {
+    struct tm at;
+    localtime_r(&a, &at);
+    time_t nowT = mktime(const_cast<struct tm*>(&now));
+    bool soon = a - nowT < 20 * 3600;  // within the night: no weekday needed
+    if (soon) snprintf(line, sizeof(line), "ALARM %02d:%02d", at.tm_hour, at.tm_min);
+    else snprintf(line, sizeof(line), "ALARM %s %02d:%02d", kDaysShort[at.tm_wday], at.tm_hour, at.tm_min);
+  }
+  cv().text(180, 292, line, kLight13, a ? c.dim : c.faint, Canvas::Centre, 4);
+}
+
+namespace {
+uint16_t mix(uint8_t r0, uint8_t g0, uint8_t b0, uint8_t r1, uint8_t g1, uint8_t b1, float f) {
+  f = constrain(f, 0.0f, 1.0f);
+  return Canvas::rgb(r0 + (r1 - r0) * f, g0 + (g1 - g0) * f, b0 + (b1 - b0) * f);
+}
+}  // namespace
+
+void alarmSunrise(const struct tm& now, float f) {
+  cv().fill(0);
+  // dim red (the night palette) -> warm amber
+  uint16_t fg = mix(170, 0, 0, 255, 176, 80, f), dim = mix(95, 0, 0, 200, 120, 60, f);
+  char hm[8];
+  snprintf(hm, sizeof(hm), "%02d:%02d", now.tm_hour, now.tm_min);
+  cv().text(180, 165, hm, kThin124, fg);
+  char d[24];
+  snprintf(d, sizeof(d), "%d %s", now.tm_mday, kMonths[now.tm_mon]);
+  cv().text(180, 246, kDaysLong[now.tm_wday], kLight15, dim, Canvas::Centre, 5);
+  cv().text(180, 270, d, kLight15, dim, Canvas::Centre, 5);
+  cv().arc(180, 180, 167, 180, 180 + 180 * f, 1.6f, dim);  // the sun coming up the rim
+}
+
+void alarmRinging(const struct tm& now) {
+  const uint16_t amber = Canvas::rgb(255, 176, 80), dim = Canvas::rgb(200, 120, 60);
+  cv().fill(0);
+  char hm[8];
+  snprintf(hm, sizeof(hm), "%02d:%02d", now.tm_hour, now.tm_min);
+  cv().text(180, 84, "GOOD MORNING", kLight15, dim, Canvas::Centre, 6);
+  cv().text(180, 165, hm, kThin124, amber);
+  cv().text(180, 252, "PRESS TO SNOOZE", kLight13, dim, Canvas::Centre, 4);
+  cv().text(180, 276, "HOLD TO STOP", kLight13, dim, Canvas::Centre, 4);
+  // a ring that breathes once a second
+  float f = 0.5f + 0.5f * sinf(millis() / 1000.0f * TWO_PI);
+  cv().arc(180, 180, 167, 0, 360, 1 + 2 * f, mix(120, 60, 20, 255, 176, 80, f));
+}
+
+void snoozeMark(time_t until) {
+  struct tm t;
+  localtime_r(&until, &t);
+  char b[24];
+  snprintf(b, sizeof(b), "SNOOZE · %02d:%02d", t.tm_hour, t.tm_min);
+  cv().fillRect(90, 310, 180, 24, th().bg);
+  cv().text(180, 322, b, kLight13, th().dim, Canvas::Centre, 3);
+}
+
+void alarmSet(int hour, int minute, int field) {
+  const Theme& c = th();
+  cv().fill(c.bg);
+  cv().text(180, 92, "SET ALARM", kLight15, c.dim, Canvas::Centre, 6);
+  char hh[4], mm[4];
+  snprintf(hh, sizeof(hh), "%02d", hour);
+  snprintf(mm, sizeof(mm), "%02d", minute);
+  // the field being turned is bright and underlined, the other dim
+  int wh = cv().textWidth(hh, kThin124), wc = cv().textWidth(":", kThin124), wm = cv().textWidth(mm, kThin124);
+  int x0 = 180 - (wh + wc + wm) / 2;
+  cv().text(x0, 172, hh, kThin124, field == 0 ? c.fg : c.dim, Canvas::Left);
+  cv().text(x0 + wh, 172, ":", kThin124, c.dim, Canvas::Left);
+  cv().text(x0 + wh + wc, 172, mm, kThin124, field == 1 ? c.fg : c.dim, Canvas::Left);
+  int ux = field == 0 ? x0 : x0 + wh + wc, uw = field == 0 ? wh : wm;
+  cv().fillRect(ux + 6, 222, uw - 12, 2, c.accent);
+  cv().text(180, 262, field == 0 ? "HOUR: TURN, THEN PRESS" : "MINUTES: TURN, THEN PRESS", kLight13, c.dim,
+            Canvas::Centre, 2);
+  cv().text(180, 286, "HOLD TO SWITCH IT OFF", kLight13, c.faint, Canvas::Centre, 2);
+}
+
+void notice(const char* title, const char* time) {
+  const Theme& c = th();
+  cv().fill(c.bg);
+  bool t = time && *time;
+  cv().text(180, t ? 120 : 180, title, kLight15, c.fg, Canvas::Centre, 6);
+  if (t) cv().text(180, 196, time, kThin84, c.fg);  // digits and colon only
 }
 
 void pauseMark() {

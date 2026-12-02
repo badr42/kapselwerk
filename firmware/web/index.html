@@ -141,6 +141,11 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
 .lux{font-size:28px;font-weight:300;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .inline{display:flex;align-items:center;gap:8px}
 .inline input{width:84px;text-align:right}
+.chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.days{display:flex;gap:6px;padding:12px 14px;border-top:1px solid var(--line)}
+.days .chip{flex:1;padding:8px 0;font-size:13px;text-align:center}
+.ringing{animation:ring 1s ease-in-out infinite}
+@keyframes ring{50%{background:color-mix(in srgb,var(--accent) 25%,var(--card))}}
 </style>
 </head>
 <body>
@@ -156,7 +161,7 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
 </header>
 
 <nav><div class="wrap" id="tabs">
-  <a href="#screens">Screens</a><a href="#display">Display</a><a href="#photos">Photos</a><a href="#tickers">Tickers</a><a href="#countdown">Countdown</a><a href="#gauge">Gauge</a><a href="#firmware">Firmware</a><a href="#wifi">Wi-Fi</a>
+  <a href="#screens">Screens</a><a href="#alarm">Alarm</a><a href="#display">Display</a><a href="#photos">Photos</a><a href="#tickers">Tickers</a><a href="#countdown">Countdown</a><a href="#gauge">Gauge</a><a href="#firmware">Firmware</a><a href="#wifi">Wi-Fi</a>
 </div></nav>
 
 <main class="wrap">
@@ -164,6 +169,24 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
     <h2>Screens</h2>
     <p class="hint">Switch screens on or off, set how long each stays, and use the arrows to change the order. Tap a name to show it now. The knob does the same: turn to move, press to pause.</p>
     <div class="card" id="screenList"></div>
+  </section>
+
+  <section id="alarm">
+    <h2>Alarm</h2>
+    <div class="card" id="ringCard" hidden><div class="row ringing"><div class="grow"><div class="name" id="ringLine">Ringing</div></div>
+      <button class="btn" id="snoozeBtn">Snooze</button><button class="btn primary" id="stopBtn">Stop</button></div></div>
+    <div class="card" style="margin-top:0">
+      <div class="row"><div class="grow"><div class="name">Alarm</div><div class="desc" id="alarmNext">Off</div></div>
+        <label class="sw"><input type="checkbox" id="alarmOn"><span></span></label></div>
+      <div class="split"><label>Time<input type="time" id="alarmTime"></label>
+        <label>Snooze<select id="snooze"><option value="5">5 min</option><option value="9">9 min</option><option value="10">10 min</option><option value="15">15 min</option></select></label></div>
+      <div class="days" id="alarmDays"></div>
+      <div class="row"><div class="grow"><div class="name">Sunrise</div><div class="desc">The screen brightens and warms from red to amber before it rings</div></div>
+        <select id="sunrise" aria-label="Sunrise"><option value="0">Off</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option></select></div>
+      <div class="slider"><div class="top"><span>Volume</span><span class="val" id="alarmVolVal"></span></div><input type="range" id="alarmVol" min="5" max="100"></div>
+    </div>
+    <p class="hint" style="margin-top:12px">On Kapselwerk: hold the knob to set it (turn for the hour, press, turn for the minutes, press). While it rings, press the knob to snooze; hold it, or press RADAR, to stop. It starts quiet and grows louder over a minute.</p>
+    <div class="btns"><button class="btn" id="soundTest">Test sound</button></div>
   </section>
 
   <section id="display">
@@ -453,6 +476,52 @@ async function upload(files) {
   $("#files").value = ""; loadPhotos();
 }
 
+/* ---------- alarm ---------- */
+const DAYS = ["S", "M", "T", "W", "T", "F", "S"];
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function renderAlarm() {
+  const a = S.alarm;
+  $("#alarmOn").checked = a.enabled;
+  if (document.activeElement !== $("#alarmTime")) $("#alarmTime").value = a.time;
+  $("#snooze").value = String(a.snooze_min);
+  $("#sunrise").value = String(a.sunrise_min);
+  $("#alarmVol").value = a.volume; $("#alarmVolVal").textContent = a.volume + " %";
+  const box = $("#alarmDays"); box.replaceChildren();
+  DAYS.forEach((d, i) => {
+    const on = a.days.includes(i);
+    box.append(h("button", {class: "chip" + (on ? " on" : ""), "aria-label": DAY_NAMES[i], "aria-pressed": on ? "true" : "false", onclick: () => {
+      const days = on ? a.days.filter(x => x !== i) : [...a.days, i].sort();
+      save({alarm: {days}}, 0); renderAlarm();
+    }}, d));
+  });
+}
+function wireAlarm() {
+  $("#alarmOn").onchange = e => save({alarm: {enabled: e.target.checked}}, 0);
+  $("#alarmTime").onchange = e => e.target.value && save({alarm: {time: e.target.value, enabled: true}}, 0);
+  $("#snooze").onchange = e => save({alarm: {snooze_min: +e.target.value}}, 0);
+  $("#sunrise").onchange = e => save({alarm: {sunrise_min: +e.target.value}}, 0);
+  $("#alarmVol").oninput = e => { $("#alarmVolVal").textContent = e.target.value + " %"; save({alarm: {volume: +e.target.value}}, 300); };
+  $("#soundTest").onclick = () => { act("sound_test", +$("#alarmVol").value); toast("Playing the alarm chime"); };
+  $("#snoozeBtn").onclick = () => act("alarm_snooze");
+  $("#stopBtn").onclick = () => act("alarm_stop");
+}
+function renderAlarmStatus() {
+  const s = ST, a = S.alarm;
+  let line = "Off";
+  if (s.alarm_next) {
+    const t = new Date(s.alarm_next * 1000), now = new Date(s.now * 1000);
+    const hm = t.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Riyadh"});
+    const soon = s.alarm_next - s.now < 20 * 3600;
+    const when = soon ? hm : `${DAY_NAMES[new Date(t.toLocaleString("en-US", {timeZone: "Asia/Riyadh"})).getDay()]} ${hm}`;
+    line = s.alarm_state === "snoozed" ? `Snoozed until ${hm}` : `Next: ${when}`;
+  } else if (a.enabled && !a.days.length) line = "On, but no day chosen";
+  $("#alarmNext").textContent = line;
+  const ringing = s.alarm_state === "ringing" || s.alarm_state === "snoozed";
+  $("#ringCard").hidden = !ringing;
+  $("#ringLine").textContent = s.alarm_state === "ringing" ? "Ringing" : "Snoozed";
+  $("#snoozeBtn").hidden = s.alarm_state !== "ringing";
+}
+
 /* ---------- firmware, wi-fi ---------- */
 function kv(el, pairs) {
   el.textContent = "";
@@ -516,7 +585,7 @@ async function poll() {
       const live = (ST.quotes_ok || []).includes(el.dataset.sym);
       el.classList.toggle("ok", live); el.textContent = live ? "● LIVE" : "WAITING FOR DATA";
     });
-    renderStatusBits();
+    renderStatusBits(); renderAlarmStatus();
     const up = ST.uptime_s;
     $("#foot").textContent = `Kapselwerk ${ST.version} · ${ST.ip || "offline"} · up ${Math.floor(up / 86400) ? Math.floor(up / 86400) + " d " : ""}${Math.floor(up % 86400 / 3600)} h ${Math.floor(up % 3600 / 60)} min`;
   } catch (e) {
@@ -525,10 +594,10 @@ async function poll() {
 }
 
 /* ---------- start ---------- */
-function renderAll() { renderScreens(); renderDisplay(); renderCountdown(); }
+function renderAll() { renderScreens(); renderDisplay(); renderCountdown(); renderAlarm(); }
 async function start() {
   document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(b.dataset.act));
-  wireDisplay(); wireFirmware(); wireTickers(); wireCountdown();
+  wireDisplay(); wireFirmware(); wireTickers(); wireCountdown(); wireAlarm();
   $("#files").onchange = e => e.target.files.length && upload([...e.target.files]);
   // highlight the tab of the section in view
   const tabs = [...document.querySelectorAll("#tabs a")];

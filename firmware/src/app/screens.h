@@ -24,4 +24,15 @@ void nightDetail(const struct tm& now, bool synced);
 
 // A small mark at the bottom of the face while the rotation is paused.
 void pauseMark();
+
+// The alarm (alarm.h). Sunrise: the clock warming from dim red to amber, f = 0..1.
+void alarmSunrise(const struct tm& now, float f);
+void alarmRinging(const struct tm& now);
+// A line at the bottom of the current face while snoozed: "SNOOZE · 06:39".
+void snoozeMark(time_t until);
+// Setting it with the knob: field 0 = hour, 1 = minute.
+void alarmSet(int hour, int minute, int field);
+// A short message on the current palette: a label, and a time under it
+// (digits and colon only) or nothing.
+void notice(const char* title, const char* time);
 }  // namespace screens

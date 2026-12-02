@@ -11,6 +11,11 @@
 // press or turn shows more for 10 s, still dim and red. The OLED is off and
 // the needle doesn't move.
 //
+// Alarm (alarm.h): hold the knob to set it (turn for the hour, press, turn for
+// the minutes, press; hold again to switch it off). Before it rings the screen
+// brightens like a sunrise; while it rings, press to snooze, hold (or press
+// RADAR) to stop.
+//
 // Under it all: Wi-Fi with the setup hotspot, network time, and updates from
 // GitHub Releases with rollback (brief §10 OTA-01).
 
@@ -18,6 +23,7 @@
 #include <WiFi.h>
 #include <time.h>
 
+#include "alarm.h"
 #include "control.h"
 #include "data.h"
 #include "display.h"
@@ -28,6 +34,7 @@
 #include "pins.h"
 #include "screens.h"
 #include "settings.h"
+#include "sound.h"
 #include "updater.h"
 #include "version.h"
 #include "web.h"
@@ -44,6 +51,45 @@ uint32_t detailUntil = 0;  // night: showing the fuller view until then
 bool redraw = true;
 int lastMinute = -1, lastSecond = -1;
 uint32_t lastSlowRedraw = 0;
+
+// Setting the alarm with the knob
+constexpr uint32_t kSetTimeoutMs = 15000;
+bool setting = false;
+int setField = 0, setHour = 6, setMinute = 30;
+uint32_t setTouched = 0;
+uint32_t noticeUntil = 0;  // "ALARM ON 06:30" / "ALARM OFF" for a moment
+char noticeTitle[24] = "", noticeTime[8] = "";
+
+void showNotice(const char* title, const char* time) {
+  strlcpy(noticeTitle, title, sizeof(noticeTitle));
+  strlcpy(noticeTime, time ? time : "", sizeof(noticeTime));
+  noticeUntil = millis() + 2500;
+  redraw = true;
+}
+
+void startSetting() {
+  const wake::Config& c = wake::config();
+  setting = true;
+  setField = 0;
+  setHour = c.hour;
+  setMinute = c.minute;
+  setTouched = millis();
+  redraw = true;
+}
+
+void finishSetting(bool enable) {
+  wake::Config c = wake::config();
+  c.enabled = enable;
+  if (enable) {
+    c.hour = setHour;
+    c.minute = setMinute;
+  }
+  wake::setConfig(c);
+  setting = false;
+  char hm[8];
+  snprintf(hm, sizeof(hm), "%02d:%02d", setHour, setMinute);
+  showNotice(enable ? "ALARM ON" : "ALARM OFF", enable ? hm : "");
+}
 
 bool timeNow(struct tm& t) {
   time_t now = time(nullptr);
@@ -112,6 +158,28 @@ void render() {
   bool synced = timeNow(t);
   uint32_t now = millis();
   bool night = display::night();
+
+  // The alarm and the knob's setting screen come before everything else.
+  wake::State as = wake::state();
+  if (noticeUntil && (int32_t)(now - noticeUntil) >= 0) {
+    noticeUntil = 0;
+    redraw = true;
+  }
+  static uint32_t lastAlarmFrame = 0;
+  if (setting || noticeUntil || as == wake::State::Ringing || as == wake::State::Sunrise) {
+    // ringing breathes (a frame every 100 ms), the sunrise brightens (every second)
+    uint32_t every = as == wake::State::Ringing && !setting && !noticeUntil ? 100 : 1000;
+    if (!redraw && now - lastAlarmFrame < every) return;
+    redraw = false;
+    lastAlarmFrame = now;
+    lastMinute = -1;  // the normal face redraws fully afterwards
+    if (setting) screens::alarmSet(setHour, setMinute, setField);
+    else if (noticeUntil) screens::notice(noticeTitle, noticeTime);
+    else if (as == wake::State::Ringing) screens::alarmRinging(t);
+    else screens::alarmSunrise(t, wake::sunriseProgress());
+    display::push();
+    return;
+  }
   bool detail = night && detailUntil && (int32_t)(now - detailUntil) < 0;
   if (night && detailUntil && !detail) {
     detailUntil = 0;
@@ -148,6 +216,7 @@ void render() {
     screens::draw((screens::Id)current, t, synced);
     if (paused) screens::pauseMark();
   }
+  if (as == wake::State::Snoozed) screens::snoozeMark(wake::next());
   display::push();
 }
 }  // namespace
@@ -165,6 +234,8 @@ void setup() {
   display::message("KAPSELWERK", fwVersion());
   settings::begin();
   photos::begin();
+  sound::begin();
+  wake::begin();
   knobs::begin();
   light::begin();
   gauge::begin();
@@ -207,11 +278,57 @@ void loop() {
   }
   bool night = display::night();
 
-  // Knob
+  // The alarm runs on the clock, once it's set
+  struct tm lt;
+  if (timeNow(lt)) wake::loop(time(nullptr));
+  wake::State as = wake::state();
+  static wake::State lastAs = wake::State::Idle;
+  if (as != lastAs) {
+    if (as == wake::State::Idle || as == wake::State::Snoozed) display::applyLevel();  // back to day/night level
+    if (as == wake::State::Ringing) display::brightness(display::dayLevel());
+    lastAs = as;
+    redraw = true;
+  }
+  if (as == wake::State::Sunrise) {
+    // the backlight climbs from the night level to the day level
+    float f = wake::sunriseProgress();
+    display::brightness(display::nightLevel() + (display::dayLevel() - display::nightLevel()) * f);
+  }
+
+  // Knob (and RADAR, which stops a ringing alarm)
   int turns = knobs::takeTurns();
   knobs::Press press = knobs::next();
-  knobs::radar();  // read so it debounces; the plane radar comes in v0.8
-  if (night) {
+  knobs::Press radar = knobs::radar();  // the plane radar comes in v0.8
+  if (as == wake::State::Ringing) {
+    if (press == knobs::Press::Short) wake::snooze();
+    else if (press == knobs::Press::Long || radar != knobs::Press::None) wake::stop();
+  } else if (as == wake::State::Snoozed && (press == knobs::Press::Long || radar != knobs::Press::None)) {
+    wake::stop();
+    showNotice("ALARM STOPPED", "");
+  } else if (setting) {
+    if (turns) {
+      if (setField == 0) setHour = ((setHour + turns) % 24 + 24) % 24;
+      else setMinute = ((setMinute + turns) % 60 + 60) % 60;
+      setTouched = millis();
+      redraw = true;
+    }
+    if (press == knobs::Press::Short) {
+      if (setField == 0) {
+        setField = 1;
+        setTouched = millis();
+        redraw = true;
+      } else {
+        finishSetting(true);
+      }
+    } else if (press == knobs::Press::Long) {
+      finishSetting(false);
+    } else if (millis() - setTouched > kSetTimeoutMs) {
+      setting = false;  // left alone: no change
+      redraw = true;
+    }
+  } else if (press == knobs::Press::Long) {
+    startSetting();
+  } else if (night) {
     if (turns || press != knobs::Press::None) {
       detailUntil = millis() + kNightDetailMs;  // a press (or turn) wakes the fuller view
       redraw = true;
@@ -219,7 +336,6 @@ void loop() {
   } else {
     if (turns) step(turns > 0 ? 1 : -1);
     if (press == knobs::Press::Short) control::togglePause();
-    // A long press will set the alarm (v0.7).
   }
 
   // Day rotation

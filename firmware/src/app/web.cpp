@@ -6,6 +6,7 @@
 #include <WiFi.h>
 #include <esp_ota_ops.h>
 
+#include "alarm.h"
 #include "control.h"
 #include "data.h"
 #include "display.h"
@@ -13,6 +14,7 @@
 #include "photos.h"
 #include <LittleFS.h>
 #include "settings.h"
+#include "sound.h"
 #include "updater.h"
 #include "version.h"
 #include "web_page.h"  // generated from firmware/web/index.html by tools/embed_web.py
@@ -88,6 +90,18 @@ void fillSettings(JsonObject o) {
     e["symbol"] = t[i].symbol;
     e["label"] = t[i].label;
   }
+  const wake::Config& a = wake::config();
+  JsonObject al = o["alarm"].to<JsonObject>();
+  al["enabled"] = a.enabled;
+  char hm[8];
+  snprintf(hm, sizeof(hm), "%02d:%02d", a.hour % 24, a.minute % 60);
+  al["time"] = hm;
+  JsonArray days = al["days"].to<JsonArray>();  // 0 = Sunday
+  for (int i = 0; i < 7; i++)
+    if (a.days & (1 << i)) days.add(i);
+  al["sunrise_min"] = a.sunriseMin;
+  al["snooze_min"] = a.snoozeMin;
+  al["volume"] = a.volume;
   JsonObject d = o["display"].to<JsonObject>();
   d["day"] = display::dayLevel();
   d["night"] = display::nightLevel();
@@ -108,6 +122,12 @@ void fillStatus(JsonObject o) {
   int nl = data::liveSymbols(live, settings::kMaxTickers);
   JsonArray q = o["quotes_ok"].to<JsonArray>();
   for (int i = 0; i < nl; i++) q.add(live[i]);
+  wake::State as = wake::state();
+  o["alarm_state"] = as == wake::State::Ringing ? "ringing" : as == wake::State::Snoozed ? "snoozed"
+                   : as == wake::State::Sunrise ? "sunrise" : "idle";
+  time_t nx = wake::next();
+  if (nx) o["alarm_next"] = (long)nx;
+  o["now"] = (long)time(nullptr);
   o["version"] = fwVersion();
   o["boot_state"] = updater::bootState();
   o["update"] = lastCheck;
@@ -173,6 +193,26 @@ void handleSettings() {
     }
     settings::setTickers(list, n);
   }
+  JsonObject al = in["alarm"];
+  if (!al.isNull()) {
+    wake::Config c = wake::config();
+    if (al["enabled"].is<bool>()) c.enabled = al["enabled"];
+    int hh, mm;
+    const char* t = al["time"];
+    if (t && sscanf(t, "%d:%d", &hh, &mm) == 2) {
+      c.hour = constrain(hh, 0, 23);
+      c.minute = constrain(mm, 0, 59);
+    }
+    if (al["days"].is<JsonArray>()) {
+      c.days = 0;
+      for (int dd : al["days"].as<JsonArray>())
+        if (dd >= 0 && dd < 7) c.days |= 1 << dd;
+    }
+    if (al["sunrise_min"].is<int>()) c.sunriseMin = constrain((int)al["sunrise_min"], 0, 60);
+    if (al["snooze_min"].is<int>()) c.snoozeMin = constrain((int)al["snooze_min"], 1, 30);
+    if (al["volume"].is<int>()) c.volume = constrain((int)al["volume"], 0, 100);
+    wake::setConfig(c);
+  }
   JsonObject d = in["display"];
   if (!d.isNull()) {
     if (d["day"].is<int>() || d["night"].is<int>())
@@ -206,6 +246,12 @@ void handleAction() {
       photos::pin(n);
       control::show(screens::Photo);
     }
+  } else if (!strcmp(name, "sound_test")) {
+    sound::play(sound::Chime, in["arg"] | (int)wake::config().volume);
+  } else if (!strcmp(name, "alarm_stop")) {
+    wake::stop();
+  } else if (!strcmp(name, "alarm_snooze")) {
+    wake::snooze();
   } else if (!strcmp(name, "update")) updateRequested = true;
   else if (!strcmp(name, "restart") || !strcmp(name, "wifi_forget")) {
     if (!strcmp(name, "wifi_forget")) wifi::forget();
