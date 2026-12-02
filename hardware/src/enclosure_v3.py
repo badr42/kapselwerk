@@ -631,21 +631,31 @@ def d_bore(x, y, z0, z1, d=BORE_D, flat=BORE_FLAT):
     return cs.extrude(z1 - z0).translate((x, y, z0))
 
 
+KNOB_A_D = 24.0                            # knob-a-cap v4: slightly wider (was 22)
+KNOB_A_SKIRT_T = 1.8                       # skirt wall
+KNOB_A_SKIRT_Z0 = H + 3.2 + 0.5            # skirt rim: 0.5 above the collar top (collar-a top is H + 3.2), so it lands on the body
+
+
 def knob_cap_enc(k):
-    """v2 of knob A: knurled cap pushed straight onto the encoder shaft. Round bore over the shaft's round
-    part, D bore over its flat; 1.3 mm of cap above the shaft tip."""
-    x, y, d, h = k["x"], k["y"], k["d"], KNOB_A_H
-    z0 = KNOB_A_Z0
-    body = zcyl(x, y, d, z0, z0 + h - 1.0, 128) + zcyl(x, y, d, z0 + h - 1.0, z0 + h, 128, d - 2.0)
-    n = 40
+    """v4 of knob A: knurled cap pushed straight onto the encoder shaft. A skirt reaches down to 0.5 above the collar;
+    the inside of the cap is recessed up to 2.5 above the bushing. Round bore over the shaft's round part, D bore
+    over its flat; 1.3 mm of cap above the shaft tip. The top stays where v3 had it (z 108.9)."""
+    x, y, d, h = k["x"], k["y"], KNOB_A_D, KNOB_A_H
+    z0, zt = KNOB_A_SKIRT_Z0, KNOB_A_Z0 + KNOB_A_H
+    body = zcyl(x, y, d, z0, zt - 1.0, 128) + zcyl(x, y, d, zt - 1.0, zt, 128, d - 2.0)
+    n = 44
     g = [zcyl(x + (d / 2 + 0.25) * math.cos(2 * math.pi * i / n), y + (d / 2 + 0.25) * math.sin(2 * math.pi * i / n),
-              1.3, z0 + 1.2, z0 + h + 1, 12) for i in range(n)]
+              1.3, z0 + 1.2, zt + 1, 12) for i in range(n)]
     body = body - sum_m(g)
-    dish = Manifold.sphere(d * 2.2, 128).translate((x, y, z0 + h + d * 2.2 - 0.8))
-    flat0 = ENC_BUSH_TOP + ENC_ROUND_L + 0.5
-    bore = zcyl(x, y, BORE_D + 0.15, z0 - 1, flat0, 40) + d_bore(x, y, flat0 - 0.3, ENC_SHAFT_TIP + 0.5) + \
-        Manifold.cylinder(0.5, BORE_D / 2 + 0.6, BORE_D / 2 + 0.075, 40).translate((x, y, z0 - 0.01))   # lead-in chamfer
-    return body - dish - bore
+    dish = Manifold.sphere(d * 2.2, 128).translate((x, y, zt + d * 2.2 - 0.8))
+    # the recess under the cap is a funnel: straight inside the skirt, then a 45 degree cone up to the bore, so the
+    # underside prints without supports (a flat ceiling would be a 20 mm bridge)
+    r_in, r_b = d / 2 - KNOB_A_SKIRT_T, (BORE_D + 0.15) / 2
+    zc = z0 + 0.4
+    cavity = zcyl(x, y, 2 * r_in, z0 - 1, zc, 96) + \
+        Manifold.cylinder(r_in - r_b, r_in, r_b, 96).translate((x, y, zc - 0.01))
+    bore = d_bore(x, y, zc, ENC_SHAFT_TIP + 0.5)
+    return body - dish - cavity - bore
 
 
 def knob_bore_test():
@@ -841,5 +851,5 @@ def print_pose(m, rot):
 
 # version of each printed part's STL: parts unchanged since v1 keep their v1 files
 PART_VERSION = {"panel-black": 4, "panel-inlay-cream": 2, "panel-inlay-orange": 2, "screen-clamp": 2,
-                "esp-tray": 2, "back-cap": 7, "chassis": 4, "sleeve": 3, "knob-a-cap": 3, "screw-plugs": 1, "collar-a": 2,
+                "esp-tray": 2, "back-cap": 7, "chassis": 4, "sleeve": 3, "knob-a-cap": 4, "screw-plugs": 1, "collar-a": 2,
                 "knob-b-stem": 2, "knob-b-cap": 2, "dial-cream": 3, "dial-inlay-black": 3}

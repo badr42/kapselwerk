@@ -183,6 +183,24 @@ class Gc9b72 {
     end_();
   }
 
+  // Pushes a whole frame of native-endian RGB565 (a Canvas), swapping bytes
+  // for the wire one line at a time.
+  void pushNative(const uint16_t* px) {
+    static uint8_t line[W * 2];
+    begin_();
+    window(0, 0, W, H);
+    digitalWrite(dc_, HIGH);
+    for (int y = 0; y < H; y++) {
+      const uint16_t* row = px + y * W;
+      for (int x = 0; x < W; x++) {
+        line[2 * x] = row[x] >> 8;
+        line[2 * x + 1] = row[x] & 0xFF;
+      }
+      spi_.writeBytes(line, W * 2);
+    }
+    end_();
+  }
+
  private:
   void applyMadctl() {
     static const uint8_t rot[4] = {0x00, 0x20 | 0x40, 0x40 | 0x80, 0x20 | 0x80};

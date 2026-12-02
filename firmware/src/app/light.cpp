@@ -7,8 +7,9 @@
 
 namespace light {
 namespace {
-bool ok = false;
+bool ok = false, wasOk = false;
 bool isNight = false;
+uint32_t lastGood = 0;
 float smooth = -1;
 uint32_t lastRead = 0, condSince = 0;
 float onBelow = 1.5f, offAbove = 4.0f;  // defaults: night once the lights are off
@@ -29,15 +30,33 @@ bool begin() {
   onBelow = p.getFloat("night", onBelow);
   offAbove = p.getFloat("day", offAbove);
   p.end();
-  ok = command(0x01) && command(0x10);
+  ok = wasOk = command(0x01) && command(0x10);
+  lastGood = millis();
   Serial.printf("Light sensor %s\n", ok ? "found at 0x23" : "not found: night mode off");
   return ok;
 }
 
 void loop() {
-  if (!ok || millis() - lastRead < 500) return;
+  if (!wasOk || millis() - lastRead < 500) return;
   lastRead = millis();
-  if (Wire.requestFrom((int)pins::kBh1750Addr, 2) != 2) return;
+  if (Wire.requestFrom((int)pins::kBh1750Addr, 2) != 2) {
+    // Lost the sensor (the SDA link into GPIO 1 came loose twice on the bench):
+    // after 10 s go back to day, so a stale dark reading can't keep it red.
+    if (ok && millis() - lastGood > 10000) {
+      ok = false;
+      isNight = false;
+      smooth = -1;
+      Serial.println("Light sensor stopped answering: night mode off");
+    }
+    return;
+  }
+  if (!ok) {
+    command(0x01);
+    command(0x10);  // it may have lost power: set the mode again
+    Serial.println("Light sensor back");
+  }
+  ok = true;
+  lastGood = millis();
   float v = ((Wire.read() << 8) | Wire.read()) / 1.2f;
   smooth = smooth < 0 ? v : smooth * 0.7f + v * 0.3f;
 
@@ -55,6 +74,7 @@ void loop() {
 }
 
 bool present() { return ok; }
+bool lost() { return wasOk && !ok; }
 float lux() { return ok ? smooth : -1; }
 bool night() { return isNight; }
 float nightOn() { return onBelow; }

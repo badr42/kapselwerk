@@ -8,7 +8,7 @@
 #include <esp_ota_ops.h>
 
 #include "display.h"
-#include "github_roots.h"
+#include "tls_roots.h"
 #include "version.h"
 
 // Arduino-ESP32 marks a new build good at boot unless this returns true; the
@@ -54,7 +54,7 @@ String jsonString(const String& body, const char* key) {
 Check check() {
   Check r;
   WiFiClientSecure tls;
-  tls.setCACert(kGithubRoots);
+  tls.setCACert(kTlsRoots);
   HTTPClient http;
   String url = "https://api.github.com/repos/" KAPSEL_REPO "/releases/latest";
   if (!http.begin(tls, url)) {
@@ -89,7 +89,7 @@ String install(const String& tag) {
   display::message("UPDATING", ("to " + tag).c_str(), "keep it plugged in");
   display::progress(0);
   WiFiClientSecure tls;
-  tls.setCACert(kGithubRoots);  // github.com redirects to its asset host; both roots are in here
+  tls.setCACert(kTlsRoots);  // github.com redirects to its asset host; both roots are in here
   httpUpdate.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
   httpUpdate.rebootOnUpdate(false);
   httpUpdate.onProgress([](int done, int total) {

@@ -45,6 +45,7 @@ void handleRoot() {
          "</b> did not run 60 s, so Kapselwerk went back to " + fwVersion() + "</td></tr>";
   p += "<tr><td>Light</td><td>" +
        (light::present() ? String(light::lux(), 1) + " lux, " + (light::night() ? "night (red, dim)" : "day")
+        : light::lost()  ? String("sensor stopped answering: staying in day mode")
                          : String("no sensor")) +
        "</td></tr>";
   p += "<tr><td>Wi-Fi</td><td>" + WiFi.SSID() + ", " + String(WiFi.RSSI()) + " dBm, " +
@@ -62,6 +63,12 @@ void handleRoot() {
          "<p>The reading above is live: reload to see it change. Set the first a little above what the room "
          "reads with the lights off, the second a little below what it reads with them on.</p>";
   }
+  p += "<h3>Brightness</h3><form method=post action=/brightness>"
+       "Day <input name=day type=number min=8 max=255 style='width:80px' value=" +
+       String(display::dayLevel()) +
+       "> night <input name=night type=number min=1 max=255 style='width:80px' value=" +
+       String(display::nightLevel()) +
+       "> (out of 255) <button class=plain>Save</button></form>";
   p += "<h3>Update</h3><form method=post action=/update/check><button>Update now</button></form>"
        "<p>Checks github.com/" KAPSEL_REPO " for a newer release and installs it.</p>"
        "<form method=post action=/update/upload enctype=multipart/form-data>"
@@ -97,7 +104,6 @@ void begin() {
           ESP.restart();
         } else {
           reply("Upload failed: " + uploadError, 0);
-          display::invalidate();
         }
       },
       [] {
@@ -113,6 +119,10 @@ void begin() {
           uploadError = "upload aborted";
         }
       });
+  server.on("/brightness", HTTP_POST, [] {
+    display::setLevels(server.arg("day").toInt(), server.arg("night").toInt());
+    reply("Saved: day " + String(display::dayLevel()) + ", night " + String(display::nightLevel()) + ".", 3);
+  });
   server.on("/light", HTTP_POST, [] {
     float n = server.arg("night").toFloat(), d = server.arg("day").toFloat();
     if (light::setLevels(n, d))

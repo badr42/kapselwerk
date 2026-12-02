@@ -18,7 +18,8 @@ constexpr uint32_t kHoldMs = 8000;  // the level must hold this long to switch
 
 bool begin();      // false if no sensor answers; loads the saved levels
 void loop();       // reads every 500 ms
-bool present();
+bool present();    // answering now
+bool lost();       // was there, but no reading for 10 s: night mode is off
 float lux();       // smoothed; -1 if no sensor
 bool night();
 
