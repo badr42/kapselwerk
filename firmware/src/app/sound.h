@@ -13,7 +13,8 @@
 
 namespace sound {
 enum Pattern {
-  Chime,  // the wake-up: C5 E5 G5 C6, soft sine (Kapselwerk's, gentler than Pultwerk01's siren)
+  Retro,  // the alarm's beep: two groups of four 2 kHz square-wave beeps, like a digital alarm clock
+  Chime,  // a soft C5 E5 G5 C6 sine chime (the alarm's sound in v0.7)
   Key,    // a tick (Pultwerk01's "key")
   Boot,   // Pultwerk01's chiptune start-up
 };
@@ -21,8 +22,10 @@ enum Pattern {
 void begin();
 // Plays a pattern once at this volume (0-100). Returns at once.
 void play(Pattern p, int volume);
-// The alarm: the chime over and over, its volume rising from a quarter of
-// `volume` to `volume` over the first minute, until stopAlarm().
+// The alarm (Badr, 3 Dec: retro): a 2 kHz square-wave beep, as a digital
+// alarm clock. Beep-beep for 20 s, then beep-beep-beep-beep, and after 40 s
+// the same with shorter pauses; the volume rises from a quarter of `volume` to
+// `volume` over the first minute; until stopAlarm().
 void startAlarm(int volume);
 void stopAlarm();
 bool busy();

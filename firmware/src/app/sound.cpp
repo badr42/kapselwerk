@@ -8,16 +8,21 @@ namespace sound {
 namespace {
 constexpr int kRate = 22050;
 
+enum Voice : uint8_t { Sine, Chip, Square };
 struct Note {
   float hz, dur, gap;  // seconds
-  bool chip;
+  Voice voice;
 };
 
-const Note kChime[] = {{523.25f, 0.22f, 0, false}, {659.25f, 0.22f, 0, false},
-                       {783.99f, 0.22f, 0, false}, {1046.5f, 0.55f, 0, false}};
-const Note kKey[] = {{1900, 0.018f, 0, false}};
-const Note kBoot[] = {{392, 0.07f, 0, true},  {523, 0.07f, 0, true},     {659, 0.07f, 0, true}, {784, 0.07f, 0, true},
-                      {1047, 0.08f, 0.05f, true}, {784, 0.07f, 0, true}, {1047, 0.38f, 0, true}};
+// The alarm (Badr, 3 Dec: retro, like a digital alarm clock): a square-wave
+// beep at 2 kHz, 75 ms on and 65 ms off, in groups.
+constexpr float kBeepHz = 2000, kBeepOn = 0.075f, kBeepOff = 0.065f;
+const Note kBeep = {kBeepHz, kBeepOn, kBeepOff, Square};  // one beep and the gap after it
+const Note kChime[] = {{523.25f, 0.22f, 0, Sine}, {659.25f, 0.22f, 0, Sine},
+                       {783.99f, 0.22f, 0, Sine}, {1046.5f, 0.55f, 0, Sine}};
+const Note kKey[] = {{1900, 0.018f, 0, Sine}};
+const Note kBoot[] = {{392, 0.07f, 0, Chip},  {523, 0.07f, 0, Chip},     {659, 0.07f, 0, Chip}, {784, 0.07f, 0, Chip},
+                      {1047, 0.08f, 0.05f, Chip}, {784, 0.07f, 0, Chip}, {1047, 0.38f, 0, Chip}};
 
 struct Req {
   int pattern;  // -1 = alarm loop
@@ -81,7 +86,10 @@ void silence(float sec) {
 // Pultwerk01's _tone for one note, streamed in blocks.
 void note(const Note& nt, float vol) {
   const int n = (int)(kRate * nt.dur);
-  const int att = max(1, (int)(kRate * 0.008f)), rel = max(1, (int)(kRate * min(0.08f, nt.dur / 2)));
+  // a beep switches on and off crisply; the tunes keep Pultwerk01's soft edges
+  const bool crisp = nt.voice == Square;
+  const int att = max(1, (int)(kRate * (crisp ? 0.002f : 0.008f)));
+  const int rel = max(1, (int)(kRate * (crisp ? 0.006f : min(0.08f, nt.dur / 2))));
   const float w = TWO_PI * nt.hz / kRate;
   const int harmonics = min(10, (int)(kRate / 2 / nt.hz));
   static int16_t buf[256];
@@ -90,9 +98,13 @@ void note(const Note& nt, float vol) {
     for (; k < 256 && i < n; k++, i++) {
       float env = min(1.0f, min((float)i / att, (float)(n - i) / rel));
       float ph = w * i, s;
-      if (nt.chip) {  // 25 % pulse, harmonics kept under Nyquist
+      if (nt.voice == Chip) {  // 25 % pulse, harmonics kept under Nyquist
         s = 0;
         for (int h = 1; h <= harmonics; h++) s += 2 / (h * PI) * sinf(h * PI * 0.25f) * cosf(h * ph);
+      } else if (nt.voice == Square) {  // 50 % square: odd harmonics under Nyquist
+        s = 0;
+        for (int h = 1; h <= harmonics; h += 2) s += 4 / (h * PI) * sinf(h * ph);
+        s *= 0.7f;  // a square is louder than a sine at the same peak
       } else {
         s = sinf(ph) * 0.8f + sinf(2 * ph) * 0.15f;
       }
@@ -120,16 +132,26 @@ void task(void*) {
     install();
     silence(0.06f);  // Pultwerk01's 60 ms lead-in hides the amp's start click
     if (r.pattern < 0) {
+      // a digital alarm clock: beep-beep, then beep-beep-beep-beep, then the
+      // same with shorter pauses; the volume rises from a quarter to all of
+      // it over the first minute
       uint32_t t0 = millis();
       while (alarmOn) {
-        // a quarter of the volume rising to all of it over the first minute
-        float ramp = min(1.0f, 0.25f + 0.75f * (millis() - t0) / 60000.0f);
-        playNotes(kChime, 4, curve(r.volume) * ramp);
-        for (int i = 0; i < 12 && alarmOn; i++) silence(0.1f);  // 1.2 s between chimes, stoppable
+        uint32_t el = millis() - t0;
+        float ramp = min(1.0f, 0.25f + 0.75f * el / 60000.0f);
+        int beeps = el < 20000 ? 2 : 4;
+        int pauseTenths = el < 40000 ? 7 : 3;  // 0.7 s, then 0.3 s
+        for (int i = 0; i < beeps && alarmOn; i++) note(kBeep, curve(r.volume) * ramp);
+        for (int i = 0; i < pauseTenths && alarmOn; i++) silence(0.1f);  // stoppable
       }
     } else {
       float v = curve(r.volume);
-      if (r.pattern == Chime) playNotes(kChime, 4, v);
+      if (r.pattern == Retro)
+        for (int g = 0; g < 2; g++) {  // two groups of four, as it rings after 20 s
+          for (int i = 0; i < 4; i++) note(kBeep, v);
+          if (!g) silence(0.7f);
+        }
+      else if (r.pattern == Chime) playNotes(kChime, 4, v);
       else if (r.pattern == Key) playNotes(kKey, 1, v);
       else if (r.pattern == Boot) playNotes(kBoot, 7, v);
     }

@@ -294,7 +294,7 @@ void handleAction() {
   } else if (!strcmp(name, "toggle_night")) {
     light::toggleManual();
   } else if (!strcmp(name, "sound_test")) {
-    sound::play(sound::Chime, in["arg"] | (int)wake::config().volume);
+    sound::play(sound::Retro, in["arg"] | (int)wake::config().volume);
   } else if (!strcmp(name, "alarm_stop")) {
     wake::stop();
   } else if (!strcmp(name, "alarm_snooze")) {

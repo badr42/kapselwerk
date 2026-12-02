@@ -19,3 +19,6 @@ firmware/.pio/
 
 # generated at build time from firmware/web/index.html
 firmware/src/app/web_page.h
+
+# sound previews rendered for listening (large, not needed to build)
+firmware/previews/
