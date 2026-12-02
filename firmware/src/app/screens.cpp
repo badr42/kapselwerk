@@ -10,6 +10,7 @@
 #include "data.h"
 #include "display.h"
 #include "fonts_inter.h"
+#include "photos.h"
 #include "settings.h"
 
 namespace screens {
@@ -486,6 +487,10 @@ void priceScreen() {
 
 void setTicker(int index) { tickerIndex = index; }
 
+void enter(Id id) {
+  if (id == Photo) photos::next();
+}
+
 bool hasData(Id id) {
   switch (id) {
     case Clock: return true;
@@ -501,6 +506,7 @@ bool hasData(Id id) {
       settings::Ticker t[settings::kMaxTickers];
       return settings::tickers(t) > 0;
     }
+    case Photo: return photos::count() > 0;
     case Air: return data::air().ok;
     case Forecast: return data::weather().days > 0;
     default: return data::weather().ok;
@@ -509,7 +515,7 @@ bool hasData(Id id) {
 
 const char* name(Id id) {
   static const char* k[] = {"clock",  "weather", "forecast", "air",       "uv",        "wind",  "sun",
-                            "prayer", "hijri",   "moon",     "calendar",  "countdown", "price"};
+                            "prayer", "hijri",   "moon",     "calendar",  "countdown", "price", "photo"};
   return id < kCount ? k[id] : "?";
 }
 
@@ -529,6 +535,9 @@ void draw(Id id, const struct tm& now, bool synced) {
     case Calendar: calendarScreen(now); break;
     case Countdown: countdownScreen(now); break;
     case Price: priceScreen(); break;
+    case Photo:
+      if (!photos::draw(cv())) placeholder("PHOTOS");
+      break;
     default: break;
   }
 }

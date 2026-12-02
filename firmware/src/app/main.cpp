@@ -24,6 +24,7 @@
 #include "gauge.h"
 #include "knobs.h"
 #include "light.h"
+#include "photos.h"
 #include "pins.h"
 #include "screens.h"
 #include "settings.h"
@@ -64,6 +65,7 @@ void step(int dir) {
       break;
     }
   }
+  screens::enter((screens::Id)current);
   switchedAt = millis();
   redraw = true;
 }
@@ -162,6 +164,7 @@ void setup() {
   display::begin();
   display::message("KAPSELWERK", fwVersion());
   settings::begin();
+  photos::begin();
   knobs::begin();
   light::begin();
   gauge::begin();
@@ -254,6 +257,7 @@ bool paused() { return ::paused; }
 void show(screens::Id id) {
   if (id < 0 || id >= screens::kCount) return;
   ::current = id;
+  screens::enter(id);
   switchedAt = millis();
   redraw = true;
 }

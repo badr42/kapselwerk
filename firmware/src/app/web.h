@@ -9,6 +9,10 @@
 //   POST /api/settings       partial settings JSON, applied and saved; returns the settings
 //   POST /api/action         {"name": "next"|"prev"|"pause"|"show"|"update"|"restart"|"wifi_forget", "arg": ...}
 //   POST /api/update/upload  a firmware.bin (multipart), installed, then restart
+//   GET  /api/photos         {"photos": [{name, size, mtime}], "free_kb", "total_kb"}, newest first
+//   GET  /api/photos/thumb?name=   the photo itself (360 px JPEG)
+//   POST /api/photos         a JPEG (multipart field "photo"; the page crops and shrinks it first)
+//   DELETE /api/photos?name=       delete one
 #pragma once
 #include <Arduino.h>
 

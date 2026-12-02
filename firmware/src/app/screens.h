@@ -5,10 +5,13 @@
 
 namespace screens {
 // Numbers are stored in the settings: add new screens at the end, before kCount.
-enum Id { Clock, Weather, Forecast, Air, Uv, Wind, Sun, Prayer, Hijri, Moon, Calendar, Countdown, Price, kCount };
+enum Id { Clock, Weather, Forecast, Air, Uv, Wind, Sun, Prayer, Hijri, Moon, Calendar, Countdown, Price, Photo, kCount };
 
 // Day rotation order. A screen with no data yet is skipped.
 bool hasData(Id id);
+// Called when a screen comes up (rotation, knob, page): the photo screen
+// loads its next photo here.
+void enter(Id id);
 // The price screen shows one ticker at a time; main picks which.
 void setTicker(int index);
 void draw(Id id, const struct tm& now, bool synced);

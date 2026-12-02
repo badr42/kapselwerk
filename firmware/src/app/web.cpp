@@ -10,6 +10,8 @@
 #include "data.h"
 #include "display.h"
 #include "light.h"
+#include "photos.h"
+#include <LittleFS.h>
 #include "settings.h"
 #include "updater.h"
 #include "version.h"
@@ -22,6 +24,7 @@ WebServer server(80);
 volatile bool updateRequested = false;
 String lastCheck = "not checked yet";
 String uploadError;
+String photoSaved, photoError;
 
 struct Meta {
   screens::Id id;
@@ -42,6 +45,7 @@ const Meta kCatalogue[] = {
     {screens::Calendar, "Calendar", "This month at a glance"},
     {screens::Countdown, "Countdown", "Days to a date you set"},
     {screens::Price, "Prices", "Your tickers, one after another"},
+    {screens::Photo, "Photos", "Your photos, a different one each time"},
 };
 
 int idFromName(const char* n) {
@@ -195,6 +199,13 @@ void handleAction() {
     int id = idFromName(in["arg"]);
     if (id < 0) ok = false;
     else control::show((screens::Id)id);
+  } else if (!strcmp(name, "show_photo")) {
+    String n = in["arg"] | "";
+    if (!photos::exists(n)) ok = false;
+    else {
+      photos::pin(n);
+      control::show(screens::Photo);
+    }
   } else if (!strcmp(name, "update")) updateRequested = true;
   else if (!strcmp(name, "restart") || !strcmp(name, "wifi_forget")) {
     if (!strcmp(name, "wifi_forget")) wifi::forget();
@@ -290,6 +301,60 @@ void begin() {
           uploadError = "upload aborted";
         }
       });
+  server.on("/api/photos", HTTP_GET, [] {
+    static photos::Info items[120];
+    int n = photos::list(items, 120);
+    JsonDocument d;
+    JsonArray a = d["photos"].to<JsonArray>();
+    for (int i = 0; i < n; i++) {
+      JsonObject o = a.add<JsonObject>();
+      o["name"] = items[i].name;
+      o["size"] = items[i].size;
+      o["mtime"] = (long)items[i].mtime;
+    }
+    d["free_kb"] = photos::freeBytes() / 1024;
+    d["total_kb"] = photos::totalBytes() / 1024;
+    sendJson(200, d);
+  });
+  server.on("/api/photos/thumb", HTTP_GET, [] {
+    String n = server.arg("name");
+    if (!photos::exists(n) || n.indexOf('/') >= 0) return sendError(404, "no such photo");
+    File f = LittleFS.open(photos::path(n), "r");
+    server.sendHeader("Cache-Control", "max-age=86400");
+    server.streamFile(f, "image/jpeg");
+    f.close();
+  });
+  server.on(
+      "/api/photos", HTTP_POST,
+      [] {
+        if (photoSaved.isEmpty()) return sendError(photoError.length() ? 400 : 500, photoError.length() ? photoError.c_str() : "not saved");
+        JsonDocument d;
+        d["name"] = photoSaved;
+        sendJson(200, d);
+      },
+      [] {
+        HTTPUpload& u = server.upload();
+        if (u.status == UPLOAD_FILE_START) {
+          photoSaved = "";
+          photoError = "";
+          if (!photos::uploadBegin(u.filename)) photoError = "photo storage unavailable";
+        } else if (u.status == UPLOAD_FILE_WRITE && photoError.isEmpty()) {
+          if (!photos::uploadWrite(u.buf, u.currentSize))
+            photoError = photos::freeBytes() < 128 * 1024 ? "photo storage is full: delete some first" : "too large";
+        } else if (u.status == UPLOAD_FILE_END) {
+          photoSaved = photos::uploadEnd(photoError.isEmpty());
+          if (photoSaved.isEmpty() && photoError.isEmpty()) photoError = "not a JPEG";
+        } else if (u.status == UPLOAD_FILE_ABORTED) {
+          photos::uploadEnd(false);
+          photoError = "upload aborted";
+        }
+      });
+  server.on("/api/photos", HTTP_DELETE, [] {
+    if (!photos::remove(server.arg("name"))) return sendError(404, "no such photo");
+    JsonDocument d;
+    d["ok"] = true;
+    sendJson(200, d);
+  });
   server.onNotFound([] { sendError(404, "not found"); });
   server.begin();
   if (MDNS.begin("kapselwerk")) MDNS.addService("http", "tcp", 80);

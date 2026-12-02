@@ -156,7 +156,7 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
 </header>
 
 <nav><div class="wrap" id="tabs">
-  <a href="#screens">Screens</a><a href="#display">Display</a><a href="#tickers">Tickers</a><a href="#countdown">Countdown</a><a href="#gauge">Gauge</a><a href="#firmware">Firmware</a><a href="#wifi">Wi-Fi</a>
+  <a href="#screens">Screens</a><a href="#display">Display</a><a href="#photos">Photos</a><a href="#tickers">Tickers</a><a href="#countdown">Countdown</a><a href="#gauge">Gauge</a><a href="#firmware">Firmware</a><a href="#wifi">Wi-Fi</a>
 </div></nav>
 
 <main class="wrap">
@@ -181,6 +181,16 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
       <div class="row"><div class="grow"><div class="name">Day above</div><div class="desc">A little below what it reads with them on</div></div>
         <div class="inline"><input type="number" id="dayAbove" min="0.1" max="1000" step="0.1" inputmode="decimal"><span class="val">lux</span></div></div>
     </div>
+  </section>
+
+  <section id="photos">
+    <h2>Photos</h2>
+    <div class="card"><div class="row upload">
+      <div class="grow"><div class="name" id="photoCount">Photos</div><div class="desc" id="upState">Cropped to the round screen on your phone before upload</div></div>
+      <label class="btn primary" for="files">Upload</label><input type="file" id="files" accept="image/*" multiple>
+    </div></div>
+    <div class="grid" id="photoGrid"></div>
+    <p class="hint" style="margin-top:10px">Tap a photo to show it now. A new upload comes up next; after that they come in a shuffled order.</p>
   </section>
 
   <section id="tickers">
@@ -392,6 +402,57 @@ function wireCountdown() {
   $("#cdDate").onchange = e => e.target.value && save({countdown: {date: e.target.value}}, 0);
 }
 
+/* ---------- photos (Pultwerk01's, cropped to the round screen) ---------- */
+async function loadPhotos() {
+  try {
+    const r = await api("/api/photos");
+    const list = r.photos;
+    const used = r.total_kb - r.free_kb;
+    $("#photoCount").textContent = `${list.length} photo${list.length === 1 ? "" : "s"} · ${Math.round(used / 1024 * 10) / 10} of ${Math.round(r.total_kb / 1024 * 10) / 10} MB`;
+    const g = $("#photoGrid"); g.replaceChildren();
+    if (!list.length) g.append(h("div", {class: "empty", style: "grid-column:1/-1"}, "No photos yet."));
+    for (const p of list) {
+      const q = encodeURIComponent(p.name);
+      g.append(h("div", {class: "ph"},
+        h("img", {src: `/api/photos/thumb?name=${q}&v=${p.mtime}`, loading: "lazy", alt: p.name}),
+        h("button", {class: "show", "aria-label": "Show " + p.name, onclick: async () => {
+          try { await post("/api/action", {name: "show_photo", arg: p.name}); toast("Showing it now"); setTimeout(() => { poll(); refreshScreen(); }, 700); }
+          catch (e) { toast(e.message, true); } }}),
+        h("button", {class: "del", "aria-label": "Delete " + p.name, onclick: async () => {
+          if (!confirm(`Delete ${p.name}?`)) return;
+          try { await api(`/api/photos?name=${q}`, {method: "DELETE"}); loadPhotos(); } catch (e) { toast(e.message, true); } }}, "×")));
+    }
+  } catch (e) { $("#photoCount").textContent = "Photos unavailable"; }
+}
+// Centre-crop to a square and shrink to the screen's 360 px (Pultwerk01's
+// shrink() made 1440 px; the capsule shows 360 and stores far less).
+async function shrink(file, size = 360) {
+  const bmp = await createImageBitmap(file, {imageOrientation: "from-image"});
+  const side = Math.min(bmp.width, bmp.height);
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const ctx = c.getContext("2d");
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, size, size);
+  const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
+  if (!blob) throw new Error("could not read this photo (HEIC: share it as JPEG)");
+  return {blob, name: file.name.replace(/\.[^.]+$/, "") + ".jpg"};
+}
+async function upload(files) {
+  const st = $("#upState"); let ok = 0, n = 0;
+  for (const f of files) {
+    n++; st.textContent = `Uploading ${n} of ${files.length}…`;
+    try {
+      const {blob, name} = await shrink(f);
+      const fd = new FormData(); fd.append("photo", blob, name);
+      await api("/api/photos", {method: "POST", body: fd});
+      ok++;
+    } catch (e) { toast(`${f.name}: ${e.message}`, true); }
+  }
+  st.textContent = ok ? `Uploaded ${ok} of ${files.length}. New photos come up next.` : "Cropped to the round screen on your phone before upload";
+  $("#files").value = ""; loadPhotos();
+}
+
 /* ---------- firmware, wi-fi ---------- */
 function kv(el, pairs) {
   el.textContent = "";
@@ -468,6 +529,7 @@ function renderAll() { renderScreens(); renderDisplay(); renderCountdown(); }
 async function start() {
   document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(b.dataset.act));
   wireDisplay(); wireFirmware(); wireTickers(); wireCountdown();
+  $("#files").onchange = e => e.target.files.length && upload([...e.target.files]);
   // highlight the tab of the section in view
   const tabs = [...document.querySelectorAll("#tabs a")];
   const io = new IntersectionObserver(es => es.forEach(e => {
@@ -479,7 +541,7 @@ async function start() {
     catch (e) { $("#now").textContent = "Can't reach Kapselwerk, retrying…"; await new Promise(r => setTimeout(r, 3000)); }
   }
   draft = S.tickers.map(t => ({...t}));
-  renderAll(); renderTickers(); renderStatusBits(); poll(); refreshScreen();
+  renderAll(); renderTickers(); renderStatusBits(); poll(); refreshScreen(); loadPhotos();
   setInterval(poll, 2000);
   setInterval(refreshScreen, 3000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { poll(); refreshScreen(); } });
