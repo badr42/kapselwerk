@@ -154,7 +154,9 @@ def encoder_dummy():
 # ----------------------------------------------------------------- sleeve (matte orange)
 RING_Y0, RING_Y1 = 28.0, 36.0          # joiner ring
 RING_OUT, RING_IN = WALL + 0.25, WALL + 1.85
-PLATE_Y0, PLATE_Y1, PLATE_IN = 36.0, 38.0, 3.5
+PLATE_DROP = 10.0                       # DEC-04 (2 Dec 2026): chassis plate 10 mm further back, more room behind the servo
+PLATE_Y0, PLATE_Y1, PLATE_IN = 36.0 + PLATE_DROP, 38.0 + PLATE_DROP, 3.5
+BOSS_Y0, BOSS_Y1 = 26.5, 38.0            # screw-boss blocks on the ring (unchanged by the drop)
 SCREW_X = (30.0, L - 30.0)             # screws from below into the ring bosses
 SLEEVE_SCREW_Y, CAP_SCREW_Y = 29.0, 34.5
 FOOT_X = (58.0, 118.0)
@@ -192,6 +194,8 @@ def sleeve():
         fz = floor_z(x)
         cut.append(teardrop_z(x, SLEEVE_SCREW_Y, CLR, -2, 12))
         cut.append(teardrop_z(x, SLEEVE_SCREW_Y, HEAD_D, -2, fz + 1.0))
+        cut.append(teardrop_z(x, SLEEVE_SCREW_Y, CLR, H - 12, H + 2))          # DEC-04: the same two screws at the top
+        cut.append(teardrop_z(x, SLEEVE_SCREW_Y, HEAD_D, H - fz - 1.0, H + 2))
     for fx in FOOT_X:                                # foot pegs
         for fy in (FOOT_Y[0] + 6, FOOT_Y[1] - 6):
             cut.append(teardrop_z(fx, fy, PEG_D + 0.3, -1, PEG_H + 0.2))
@@ -239,6 +243,10 @@ def usb_dummy():
     return board + sock + heads + plug
 
 
+VENT_X0, VENT_P, VENT_SLOTS, VENT_W, VENT_Y0, VENT_LEN = 58.0, 7.0, 8, 2.2, 38.0, 12.0
+SIDE_VENT_Z = (39.0, 45.0, 51.0)
+
+
 def back_cap():
     outer = body_solid() ^ box(-5, L + 5, SEAM, D + 1, -5, H + 5)
     inner = body_solid(WALL, y_front=SEAM - 1) + slab(stadium(WALL), SEAM - 1, RING_Y1 + 0.5)
@@ -262,12 +270,19 @@ def back_cap():
     cut.append(slab(rrect(USB_SLOT[0], USB_SLOT[1], USB_SLOT[1] / 2 - 0.01).translate(USB_C), D - WALL - 0.6, D + 1))
     for hx in USB_HOLES_X:                           # M2.5 self-tapping screws through the board's holes
         cut.append(teardrop_z(hx, USB_HOLE_Y, PILOT, USB_BOARD_Z0 - 5.3, USB_BOARD_Z0 + 0.5, tip=1))
-    for i in range(7):                               # vents underneath
-        cut.append(box(70 + i * 7, 72.2 + i * 7, SEAM + 6, SEAM + 20, -2, 6))
+    # vents (back-cap v7): short slots, far fewer travel moves than v6's 60 holes (stringing)
+    for i in range(VENT_SLOTS):                      # underneath: 8 slots 2.2 x 12, straight along y (no bridging)
+        vx = VENT_X0 + i * VENT_P
+        cut.append(box(vx, vx + VENT_W, VENT_Y0, VENT_Y0 + VENT_LEN, -2, 18))
+    for vz in SIDE_VENT_Z:                           # both ends: three horizontal slots each, through the round end wall
+        cut.append(box(-2, 10, VENT_Y0, VENT_Y0 + VENT_LEN, vz - VENT_W / 2, vz + VENT_W / 2))
+        cut.append(box(L - 10, L + 2, VENT_Y0, VENT_Y0 + VENT_LEN, vz - VENT_W / 2, vz + VENT_W / 2))
     for x in SCREW_X:
         fz = floor_z(x)
         cut.append(teardrop_z(x, CAP_SCREW_Y, CLR, -2, 12, tip=1))
         cut.append(teardrop_z(x, CAP_SCREW_Y, HEAD_D, -2, fz + 1.0, tip=1))
+        cut.append(teardrop_z(x, CAP_SCREW_Y, CLR, H - 12, H + 2, tip=1))      # DEC-04: the same two screws at the top
+        cut.append(teardrop_z(x, CAP_SCREW_Y, HEAD_D, H - fz - 1.0, H + 2, tip=1))
     return cap - sum_m(cut)
 
 
@@ -504,13 +519,18 @@ STANDOFF = 5.0
 
 
 def chassis():
-    ring = slab(stadium(RING_OUT), RING_Y0, PLATE_Y1) - slab(stadium(RING_IN), RING_Y0 - 1, PLATE_Y1 + 1)
-    plate = slab(stadium(PLATE_IN), PLATE_Y0 - 0.01, PLATE_Y1) - box(-5, L + 5, PLATE_Y0 - 1, PLATE_Y1 + 1, -5, 24.0)
+    # v4: the ring and the plate follow the cap's rounded back (body_solid offsets), so the plate can sit deeper
+    yb = box(-5, L + 5, RING_Y0, PLATE_Y1, -5, H + 5)
+    ring = (body_solid(RING_OUT) - body_solid(RING_IN)) ^ yb
+    plate = (body_solid(PLATE_IN) ^ box(-5, L + 5, PLATE_Y0 - 0.01, PLATE_Y1, -5, H + 5)) - \
+        box(-5, L + 5, PLATE_Y0 - 1, PLATE_Y1 + 1, -5, 24.0)
     part = ring + plate
     # bottom bosses (screws from below: sleeve at y 29, cap at y 34.5)
     for x in SCREW_X:
-        blk = box(x - 4.0, x + 4.0, 26.5, PLATE_Y1, 0, 15.0) ^ slab(stadium(RING_OUT), 0, 60)
+        blk = box(x - 4.0, x + 4.0, BOSS_Y0, BOSS_Y1, 0, 15.0) ^ slab(stadium(RING_OUT), 0, 60)
         part = part + blk
+        blk_t = box(x - 4.0, x + 4.0, BOSS_Y0, BOSS_Y1, H - 15.0, H) ^ slab(stadium(RING_OUT), 0, 60)   # DEC-04: top bosses
+        part = part + blk_t
     # panel posts (press the panel against the front lip, 0.1 preload)
     for px, pz in POSTS:
         part = part + ycyl(px, pz, 5.0, PANEL_BACK - 0.1, (RING_Y0 + 1.0) if pz < ZC else PLATE_Y0 + 0.01, 32)
@@ -528,6 +548,8 @@ def chassis():
         for y in (SLEEVE_SCREW_Y, CAP_SCREW_Y):
             cut.append(teardrop_z(x, y, INS_D, 0, floor_z(x, RING_OUT) + INS_H, tip=1))
             cut.append(teardrop_z(x, y, 2.7, 0, floor_z(x, RING_OUT) + 7.0, tip=1))   # screw run-out past the insert (M2.5 x 6)
+            cut.append(teardrop_z(x, y, INS_D, H - floor_z(x, RING_OUT) - INS_H, H, tip=1))        # DEC-04: top inserts
+            cut.append(teardrop_z(x, y, 2.7, H - floor_z(x, RING_OUT) - 7.0, H, tip=1))
     for k in (KNOB_B,):
         kx, ky = k["x"], k["y"]
         h = MX_CUT / 2
@@ -539,6 +561,7 @@ def chassis():
     for hx, hz in PERF_HOLES:
         cut.append(ycyl(hx, hz, PILOT, PLATE_Y0 - STANDOFF - 1, PLATE_Y0 - 1.0, 16))
     # wire passes through the plate
+    cut.append(box(USB_C[0] - 14.0, USB_C[0] + 14.0, PLATE_Y0 - 1, PLATE_Y1 + 1, 38.0, 48.0))   # DEC-04: clearance for the USB-C board's front edge
     cut.append(slab(rrect(14, 8, 2).translate((60.0, 72.0)), PLATE_Y0 - 1, PLATE_Y1 + 1))
     cut.append(slab(rrect(14, 8, 2).translate((118.0, 62.0)), PLATE_Y0 - 1, PLATE_Y1 + 1))    # switch wires, under the shelf
     cut.append(slab(rrect(10, 26, 2).translate((112.0, 45.0)), PLATE_Y0 - 1, PLATE_Y1 + 1))
@@ -593,12 +616,14 @@ def knob_cap(k, knurl):
                   1.3, KNOB_Z0 + 1.2, KNOB_Z0 + h + 1, 12) for i in range(n)]
         body = body - sum_m(g)
     dish = Manifold.sphere(d * 2.2, 128).translate((x, y, KNOB_Z0 + h + d * 2.2 - 0.8))
-    return body - dish - zcyl(x, y, PIN_D + 0.1, KNOB_Z0 - 1, KNOB_Z0 + PIN_H + 0.3, 32)
+    # v2 (DEC-04): the hole was only 0.1 over the 5.0 pin and printed shut; now 0.4 over (prints ~5.25) with a lead-in
+    lead = Manifold.cylinder(0.6, (PIN_D + 0.4) / 2 + 0.6, (PIN_D + 0.4) / 2, 32).translate((x, y, KNOB_Z0 - 0.01))
+    return body - dish - zcyl(x, y, PIN_D + 0.4, KNOB_Z0 - 1, KNOB_Z0 + PIN_H + 0.3, 32) - lead
 
 
 KNOB_A_Z0 = ENC_BUSH_TOP + 1.0            # 94.4: cap underside, 1.0 above the bushing (push travel ~0.5)
 KNOB_A_H = 14.5                            # tall enough to take the whole shaft (Badr: no cutting)
-BORE_D, BORE_FLAT = 6.15, 4.6              # D bore for the 6.0 shaft (flat at 4.5); middle size of the bore test
+BORE_D, BORE_FLAT = 6.20, 5.70             # knob-a-cap v3 (DEC-04): Badr measures the stem at 5.5 (flat side to round side), v2's 4.60 pinched it
 
 
 def d_bore(x, y, z0, z1, d=BORE_D, flat=BORE_FLAT):
@@ -624,10 +649,10 @@ def knob_cap_enc(k):
 
 
 def knob_bore_test():
-    """Three short hubs with D bores 6.00/4.45, 6.15/4.60, 6.30/4.75 (1/2/3 notches): push each onto the
+    """v2: four short hubs with D bores 6.15/4.60 (the old, tight one), 6.20/5.55, 6.20/5.70, 6.30/5.85 (1-4 notches): push each onto the
     shaft's flat end, keep the one that grips firmly and still comes off."""
     out = []
-    for i, (dd, fl) in enumerate(((6.00, 4.45), (6.15, 4.60), (6.30, 4.75))):
+    for i, (dd, fl) in enumerate(((6.15, 4.60), (6.20, 5.55), (6.20, 5.70), (6.30, 5.85))):
         x = i * 16.0
         t = zcyl(x, 0, 12.0, 0, 9.0, 64) - d_bore(x, 0, -1, 10, dd, fl) - \
             Manifold.cylinder(0.5, dd / 2 + 0.6, dd / 2 + 0.075, 40).translate((x, 0, -0.01))
@@ -636,6 +661,16 @@ def knob_bore_test():
             t = t - box(x + 5.6 * math.cos(a) - 0.6, x + 5.6 * math.cos(a) + 0.6, 5.6 * math.sin(a) - 0.6,
                         5.6 * math.sin(a) + 0.6, 8.0, 10)
         out.append(t)
+    return sum_m(out)
+
+
+def screw_plugs():
+    """DEC-04: four little press-in caps (print in the shell colour) that hide the top screw heads: O5.4 x 2.0 deep,
+    with a thin O5.8 flange; 0.2 mm smaller than the counterbore so they push in and stay."""
+    out = []
+    for i in range(4):
+        x, y = (i % 2) * 9.0, (i // 2) * 9.0
+        out.append(zcyl(x, y, HEAD_D - 0.4, 0.0, 2.2, 40) + zcyl(x, y, HEAD_D + 1.6, 2.2, 2.8, 40))
     return sum_m(out)
 
 
@@ -757,11 +792,11 @@ def build_parts():
     add("knob-b-stem", knob_stem(KNOB_B), "cream", "as_is", "knobs")
     add("collar-a", collar(KNOB_A), "black", "flip", "knobs")
     add("collar-b", collar(KNOB_B), "black", "flip", "knobs")
+    add("screw-plugs", screw_plugs(), "orange", "as_is", "feet")
     add("foot-left", foot(FOOT_X[0]), "cream", "as_is", "feet")
     add("foot-right", foot(FOOT_X[1]), "cream", "as_is", "feet")
     add("foot-pad-left", foot_pad(FOOT_X[0]), "tpu", "as_is", "feet")
     add("foot-pad-right", foot_pad(FOOT_X[1]), "tpu", "as_is", "feet")
-    add("piezo-adapter", piezo_adapter(), "black", "plate_down_back", "back")
     # bought parts, for the fit check and renders only
     add("x-servo", servo_dummy(), "servo", None, "servo", False)
     add("x-breadboard", breadboard_dummy(), "white", None, "base_e", False)
@@ -806,5 +841,5 @@ def print_pose(m, rot):
 
 # version of each printed part's STL: parts unchanged since v1 keep their v1 files
 PART_VERSION = {"panel-black": 4, "panel-inlay-cream": 2, "panel-inlay-orange": 2, "screen-clamp": 2,
-                "esp-tray": 2, "back-cap": 5, "chassis": 3, "sleeve": 2, "knob-a-cap": 2, "collar-a": 2,
-                "knob-b-stem": 2, "dial-cream": 3, "dial-inlay-black": 3}
+                "esp-tray": 2, "back-cap": 7, "chassis": 4, "sleeve": 3, "knob-a-cap": 3, "screw-plugs": 1, "collar-a": 2,
+                "knob-b-stem": 2, "knob-b-cap": 2, "dial-cream": 3, "dial-inlay-black": 3}

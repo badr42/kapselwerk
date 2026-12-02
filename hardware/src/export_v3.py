@@ -80,10 +80,10 @@ assert tm.is_watertight
 tm.export(os.path.join(FIT_OUT, "kapselwerk-fit-mx-stem_v1.stl"))
 print("fit-mx-stem", [round(v, 1) for v in (tm.bounds[1] - tm.bounds[0])])
 
-# three hubs with D bores 6.00/4.45, 6.15/4.60, 6.30/4.75 (1 / 2 / 3 notches) for the encoder shaft
+# four hubs with D bores 6.15/4.60 (old), 6.20/5.55, 6.20/5.70, 6.30/5.85 (1-4 notches) for the encoder shaft
 m = E.knob_bore_test()
 mesh = m.to_mesh()
 tm = trimesh.Trimesh(np.asarray(mesh.vert_properties)[:, :3], np.asarray(mesh.tri_verts), process=True)
 assert tm.is_watertight
-tm.export(os.path.join(FIT_OUT, "kapselwerk-fit-knob-bore_v1.stl"))
+tm.export(os.path.join(FIT_OUT, "kapselwerk-fit-knob-bore_v2.stl"))
 print("fit-knob-bore", [round(v, 1) for v in (tm.bounds[1] - tm.bounds[0])])
