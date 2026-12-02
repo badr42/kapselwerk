@@ -38,11 +38,17 @@ void sample(void*) {
 
 struct Key {
   int pin;
-  bool raw = false, down = false, longSent = false;
-  uint32_t rawSince = 0, downAt = 0;
-  explicit Key(int p) : pin(p) {}
+  bool doubles;  // report double clicks (and delay single ones)
+  bool raw = false, down = false, longSent = false, pending = false, second = false;
+  uint32_t rawSince = 0, downAt = 0, pendingAt = 0;
+  static constexpr uint32_t kDoubleMs = 350;
+  Key(int p, bool d) : pin(p), doubles(d) {}
   Press poll() {
     uint32_t now = millis();
+    if (pending && !down && now - pendingAt > kDoubleMs) {  // no second press came
+      pending = false;
+      return Press::Short;
+    }
     bool r = digitalRead(pin) == LOW;
     if (r != raw) {
       raw = r;
@@ -53,18 +59,32 @@ struct Key {
       if (down) {
         downAt = now;
         longSent = false;
+        // the second press of a double click: it went down within the window
+        if (pending && now - pendingAt <= kDoubleMs) {
+          pending = false;
+          second = true;
+        }
       } else if (!longSent) {
-        return Press::Short;
+        if (!doubles) return Press::Short;
+        if (second) {
+          second = false;
+          return Press::Double;
+        }
+        pending = true;
+        pendingAt = now;
+      } else {
+        second = false;
       }
     }
     if (down && !longSent && now - downAt >= 1500) {
       longSent = true;
+      pending = false;
       return Press::Long;
     }
     return Press::None;
   }
 };
-Key keyNext(pins::kKeyNext), keyRadar(pins::kKeyRadar);
+Key keyNext(pins::kKeyNext, false), keyRadar(pins::kKeyRadar, true);
 }  // namespace
 
 void begin() {

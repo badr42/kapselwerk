@@ -10,8 +10,11 @@ namespace knobs {
 void begin();
 // Clicks turned since the last call: + clockwise, - anticlockwise.
 int takeTurns();
-enum class Press { None, Short, Long };
+enum class Press { None, Short, Long, Double };
 // Poll from loop(). A long press is reported once the key has been held 1.5 s.
+// RADAR also reports a double click (the second press going down within 350 ms
+// of the first release); its single
+// press therefore arrives 350 ms after release. NEXT's press is immediate.
 Press next();
 Press radar();
 }  // namespace knobs

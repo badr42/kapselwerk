@@ -101,7 +101,10 @@ static const uint8_t kFont5x7[95][5] = {
     {0x02, 0x01, 0x02, 0x04, 0x02},  // ~
 };
 
+// '\x7F' draws a degree sign (the table stops at '~').
 inline const uint8_t* fontGlyph(char c) {
+  static const uint8_t kDegree[5] = {0x00, 0x06, 0x09, 0x09, 0x06};
+  if (c == 0x7F) return kDegree;
   if (c < 0x20 || c > 0x7E) c = '?';
   return kFont5x7[c - 0x20];
 }

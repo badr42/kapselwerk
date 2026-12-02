@@ -11,6 +11,7 @@
 #include "data.h"
 #include "display.h"
 #include "light.h"
+#include "oled_view.h"
 #include "photos.h"
 #include <LittleFS.h>
 #include "settings.h"
@@ -90,6 +91,9 @@ void fillSettings(JsonObject o) {
     e["symbol"] = t[i].symbol;
     e["label"] = t[i].label;
   }
+  JsonArray oi = o["oled"]["items"].to<JsonArray>();
+  for (int i = 0; i < oled_view::kItems; i++)
+    if (oled_view::items() & (1 << i)) oi.add(oled_view::itemId((oled_view::Item)i));
   settings::Radar rd = settings::radar();
   JsonObject ro = o["radar"].to<JsonObject>();
   ro["home"] = rd.home;
@@ -130,6 +134,8 @@ void fillStatus(JsonObject o) {
   int nl = data::liveSymbols(live, settings::kMaxTickers);
   JsonArray q = o["quotes_ok"].to<JsonArray>();
   for (int i = 0; i < nl; i++) q.add(live[i]);
+  o["oled_found"] = oled_view::present();
+  o["oled_text"] = oled_view::showing();
   o["radar"] = control::radarOn();
   o["radar_source"] = data::radarSource();
   o["night_manual"] = light::manual();
@@ -162,6 +168,12 @@ void handleState() {
     e["id"] = screens::name(m.id);
     e["name"] = m.name;
     e["desc"] = m.desc;
+  }
+  JsonArray oc = doc["catalogue"]["oled_items"].to<JsonArray>();
+  for (int i = 0; i < oled_view::kItems; i++) {
+    JsonObject e = oc.add<JsonObject>();
+    e["id"] = oled_view::itemId((oled_view::Item)i);
+    e["name"] = oled_view::itemName((oled_view::Item)i);
   }
   fillStatus(doc["status"].to<JsonObject>());
   sendJson(200, doc);
@@ -203,6 +215,15 @@ void handleSettings() {
       n++;
     }
     settings::setTickers(list, n);
+  }
+  JsonArray oit = in["oled"]["items"];
+  if (!oit.isNull()) {
+    uint8_t m = 0;
+    for (const char* id : oit) {
+      int k = oled_view::itemFromId(id);
+      if (k >= 0) m |= 1 << k;
+    }
+    oled_view::setItems(m);
   }
   JsonObject rr = in["radar"];
   if (!rr.isNull()) {

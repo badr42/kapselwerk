@@ -162,7 +162,7 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
 </header>
 
 <nav><div class="wrap" id="tabs">
-  <a href="#screens">Screens</a><a href="#alarm">Alarm</a><a href="#display">Display</a><a href="#photos">Photos</a><a href="#radar">Radar</a><a href="#tickers">Tickers</a><a href="#countdown">Countdown</a><a href="#gauge">Gauge</a><a href="#firmware">Firmware</a><a href="#wifi">Wi-Fi</a>
+  <a href="#screens">Screens</a><a href="#alarm">Alarm</a><a href="#display">Display</a><a href="#photos">Photos</a><a href="#radar">Radar</a><a href="#tickers">Tickers</a><a href="#countdown">Countdown</a><a href="#oled">Small display</a><a href="#gauge">Gauge</a><a href="#firmware">Firmware</a><a href="#wifi">Wi-Fi</a>
 </div></nav>
 
 <main class="wrap">
@@ -197,7 +197,7 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
       <div class="slider"><div class="top"><span>Night brightness</span><span class="val" id="nightVal"></span></div><input type="range" id="night" min="1" max="40"></div>
     </div>
     <h2 style="margin-top:22px">Night mode</h2>
-    <p class="hint">When the room is dark the clock turns dim red, the small display switches off and the needle stops. A press on the knob shows the time and tomorrow's weather for 10 s.</p>
+    <p class="hint">When the room is dark the clock turns dim red, the small display switches off and the needle stops. A press on the knob shows the time and tomorrow's weather for 10 s. To switch by hand: the Night/Day button above, or double-click RADAR; it lasts until the room agrees.</p>
     <div class="card">
       <div class="row"><div class="grow"><div class="name">Light now</div><div class="desc" id="lightState">–</div></div><div class="inline"><span class="lux" id="lux">–</span><span class="val">lux</span></div></div>
       <div class="row"><div class="grow"><div class="name">Night below</div><div class="desc">A little above what the room reads with the lights off</div></div>
@@ -219,7 +219,7 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
 
   <section id="radar">
     <h2>Radar</h2>
-    <p class="hint">Planes overhead, on the RADAR key (press again to leave; it closes by itself after 15 min). Holding RADAR switches night and day.</p>
+    <p class="hint">Planes overhead, on the RADAR key (press again to leave; it closes by itself after 15 min). Double-click (or hold) RADAR to switch night and day.</p>
     <div class="card">
       <div class="row"><div class="grow"><div class="name">Centre on home</div><div class="desc">Riyadh · 24.7136, 46.6753</div></div>
         <label class="sw"><input type="checkbox" id="radarHomeOn"><span></span></label></div>
@@ -246,10 +246,19 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
     <div class="card"><div class="split"><label>Label<input type="text" id="cdLabel" class="up" maxlength="16" autocapitalize="characters"></label><label>Date<input type="date" id="cdDate"></label></div></div>
   </section>
 
+  <section id="oled">
+    <h2>Small display</h2>
+    <p class="hint">What the small display next to the gauge shows. Pick one, or several to take turns every 6 s. It is off at night.</p>
+    <div class="card">
+      <div class="row"><div class="grow"><div class="name">Showing now</div><div class="desc" id="oledNow">–</div></div></div>
+    </div>
+    <div class="card" style="margin-top:12px" id="oledList"></div>
+  </section>
+
   <section id="gauge">
     <h2>Gauge</h2>
     <div class="card">
-      <div class="row"><div class="grow"><div class="name">Outdoor temperature</div><div class="desc">0 to 50 °C across the dial; still at night. The small display names it.</div></div><div class="val" id="gaugeLive"></div></div>
+      <div class="row"><div class="grow"><div class="name">Outdoor temperature</div><div class="desc">0 to 50 °C across the dial; still at night.</div></div><div class="val" id="gaugeLive"></div></div>
     </div>
   </section>
 
@@ -493,6 +502,24 @@ async function upload(files) {
   $("#files").value = ""; loadPhotos();
 }
 
+/* ---------- small display ---------- */
+function renderOled() {
+  const box = $("#oledList"); box.replaceChildren();
+  for (const it of CAT.oled_items) {
+    const on = S.oled.items.includes(it.id);
+    box.append(h("div", {class: "row" + (on ? "" : " off")},
+      h("label", {class: "sw"}, h("input", {type: "checkbox", checked: on, "aria-label": it.name, onchange: e => {
+        const items = CAT.oled_items.map(x => x.id).filter(id => id === it.id ? e.target.checked : S.oled.items.includes(id));
+        save({oled: {items}}, 0); renderOled();
+      }}), h("span")),
+      h("div", {class: "grow"}, h("div", {class: "name"}, it.name))));
+  }
+}
+function renderOledStatus() {
+  $("#oledNow").textContent = !ST.oled_found ? "No small display found (it is looked for every 30 s)"
+    : ST.night ? "Off for the night" : (ST.oled_text || (S.oled.items.length ? "Waiting for data" : "Nothing chosen: blank"));
+}
+
 /* ---------- radar (Pultwerk01's) ---------- */
 const RANGES = [5, 10, 15, 20, 30, 40, 50, 75, 100];
 const fmtLL = (lat, lon) => `${(+lat).toFixed(4)}, ${(+lon).toFixed(4)}`;
@@ -644,7 +671,7 @@ async function poll() {
       const live = (ST.quotes_ok || []).includes(el.dataset.sym);
       el.classList.toggle("ok", live); el.textContent = live ? "● LIVE" : "WAITING FOR DATA";
     });
-    renderStatusBits(); renderAlarmStatus();
+    renderStatusBits(); renderAlarmStatus(); renderOledStatus();
     const up = ST.uptime_s;
     $("#foot").textContent = `Kapselwerk ${ST.version} · ${ST.ip || "offline"} · up ${Math.floor(up / 86400) ? Math.floor(up / 86400) + " d " : ""}${Math.floor(up % 86400 / 3600)} h ${Math.floor(up % 3600 / 60)} min`;
   } catch (e) {
@@ -653,7 +680,7 @@ async function poll() {
 }
 
 /* ---------- start ---------- */
-function renderAll() { renderScreens(); renderDisplay(); renderCountdown(); renderAlarm(); renderRadar(); }
+function renderAll() { renderScreens(); renderDisplay(); renderCountdown(); renderAlarm(); renderRadar(); renderOled(); }
 async function start() {
   document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(b.dataset.act));
   wireDisplay(); wireFirmware(); wireTickers(); wireCountdown(); wireAlarm(); wireRadar();

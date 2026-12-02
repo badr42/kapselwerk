@@ -5,7 +5,7 @@
 // weather, forecast, air quality, UV, wind, sun at 20 s; screens with no data
 // yet are skipped). Turning the knob jumps between them; a short press pauses
 // on the current one (press again to resume). The page has the same buttons. The gauge shows the outdoor temperature and the
-// OLED names it.
+// OLED shows the items chosen on the page.
 //
 // Night (the light sensor says the room is dark): a dim red clock; a knob
 // press or turn shows more for 10 s, still dim and red. The OLED is off and
@@ -17,8 +17,8 @@
 // RADAR) to stop.
 //
 // RADAR key: press = the plane radar (on top of whatever shows; off again
-// with another press, or by itself after 15 min); hold = night/day by hand
-// (light.h: it lasts until the room agrees).
+// with another press, or by itself after 15 min); double click or hold =
+// night/day by hand (light.h: it lasts until the room agrees).
 //
 // Under it all: Wi-Fi with the setup hotspot, network time, and updates from
 // GitHub Releases with rollback (brief §10 OTA-01).
@@ -34,6 +34,7 @@
 #include "gauge.h"
 #include "knobs.h"
 #include "light.h"
+#include "oled_view.h"
 #include "photos.h"
 #include "pins.h"
 #include "screens.h"
@@ -265,6 +266,7 @@ void setup() {
   knobs::begin();
   light::begin();
   gauge::begin();
+  oled_view::begin();
 
   online = wifi::connectSaved();
   if (!online) {
@@ -327,7 +329,7 @@ void loop() {
   knobs::Press radar = knobs::radar();
   if (as != wake::State::Ringing && as != wake::State::Snoozed && !setting) {
     if (radar == knobs::Press::Short) control::toggleRadar();
-    else if (radar == knobs::Press::Long) {
+    else if (radar == knobs::Press::Long || radar == knobs::Press::Double) {
       light::toggleManual();
       showNotice(light::night() ? "NIGHT" : "DAY", "");
     }
@@ -397,6 +399,7 @@ void loop() {
   if (millis() - lastGauge >= 250) {
     lastGauge = millis();
     gauge::loop(night);
+    oled_view::loop(night);
   }
   delay(2);
 }

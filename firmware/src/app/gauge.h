@@ -1,11 +1,7 @@
-// The needle gauge (SG90 on GPIO 4) and the OLED next to it.
-//
-// Gauge: the outdoor temperature (brief §10 SCREENS-01), 0-50 °C across the
-// fixed 0-100 dial. The servo is driven only while it moves, then released,
-// so it doesn't hum; at night it doesn't move at all.
-// OLED: in the day it names what the gauge shows ("OUT 24C"); at night it is
-// off. Both cope with the part being absent (the OLED needs replacing, the
-// servo isn't wired yet).
+// The needle gauge (SG90 on GPIO 4): the outdoor temperature (brief §10
+// SCREENS-01), 0-50 °C across the fixed 0-100 dial. The servo is driven only
+// while it moves, then released, so it doesn't hum; at night it doesn't move.
+// (The OLED next to it is oled_view.h.)
 #pragma once
 #include <Arduino.h>
 
