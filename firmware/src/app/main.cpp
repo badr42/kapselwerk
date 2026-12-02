@@ -1,9 +1,10 @@
 // Kapselwerk unit firmware: a nightstand clock radio (brief §10 SCREENS-01).
 //
-// Day: the round screen rotates through clock, weather, forecast, air quality,
-// UV, wind and sun every 20 s (screens with no data yet are skipped). Turning
-// the knob jumps between them; a short press pauses on the current one
-// (press again to resume). The gauge shows the outdoor temperature and the
+// Day: the round screen rotates through the screens switched on in the
+// settings (order and seconds each set on the web page; default clock,
+// weather, forecast, air quality, UV, wind, sun at 20 s; screens with no data
+// yet are skipped). Turning the knob jumps between them; a short press pauses
+// on the current one (press again to resume). The page has the same buttons. The gauge shows the outdoor temperature and the
 // OLED names it.
 //
 // Night (the light sensor says the room is dark): a dim red clock; a knob
@@ -17,6 +18,7 @@
 #include <WiFi.h>
 #include <time.h>
 
+#include "control.h"
 #include "data.h"
 #include "display.h"
 #include "gauge.h"
@@ -24,13 +26,13 @@
 #include "light.h"
 #include "pins.h"
 #include "screens.h"
+#include "settings.h"
 #include "updater.h"
 #include "version.h"
 #include "web.h"
 #include "wifi_setup.h"
 
 namespace {
-constexpr uint32_t kRotateMs = 20000;     // day rotation
 constexpr uint32_t kNightDetailMs = 10000;
 
 bool online = false;
@@ -48,14 +50,27 @@ bool timeNow(struct tm& t) {
   return t.tm_year + 1900 >= 2025;
 }
 
-// Next (dir = +1) or previous (-1) screen that has something to show.
+// Next (dir = +1) or previous (-1) screen in the settings' order that is
+// switched on and has something to show.
 void step(int dir) {
-  for (int i = 0; i < screens::kCount; i++) {
-    current = (current + dir + screens::kCount) % screens::kCount;
-    if (screens::hasData((screens::Id)current)) break;
+  int n = settings::screenCount();
+  int i = settings::indexOf((screens::Id)current);
+  if (i < 0) i = 0;
+  for (int k = 0; k < n; k++) {
+    i = (i + dir + n) % n;
+    const settings::ScreenCfg& c = settings::screen(i);
+    if (c.enabled && screens::hasData(c.id)) {
+      current = c.id;
+      break;
+    }
   }
   switchedAt = millis();
   redraw = true;
+}
+
+uint32_t currentMs() {
+  int i = settings::indexOf((screens::Id)current);
+  return (i < 0 ? 20 : settings::screen(i).seconds) * 1000UL;
 }
 
 void runUpdate(bool fromButton) {
@@ -122,6 +137,7 @@ void setup() {
 
   display::begin();
   display::message("KAPSELWERK", fwVersion());
+  settings::begin();
   knobs::begin();
   light::begin();
   gauge::begin();
@@ -175,20 +191,21 @@ void loop() {
     }
   } else {
     if (turns) step(turns > 0 ? 1 : -1);
-    if (press == knobs::Press::Short) {
-      paused = !paused;
-      switchedAt = millis();
-      redraw = true;
-    }
+    if (press == knobs::Press::Short) control::togglePause();
     // A long press will set the alarm (v0.7).
   }
 
   // Day rotation
-  if (!night && !paused && millis() - switchedAt >= kRotateMs) step(1);
-  // A screen whose data went away (or never came) gives way to the clock.
-  if (!night && !screens::hasData((screens::Id)current)) {
-    current = screens::Clock;
-    redraw = true;
+  if (!night && !paused && millis() - switchedAt >= currentMs()) step(1);
+  // A screen switched off on the page, or whose data went away, gives way:
+  // to the next one, or the clock if nothing else can show.
+  if (!night) {
+    int i = settings::indexOf((screens::Id)current);
+    bool on = i >= 0 && settings::screen(i).enabled;
+    if (!on || !screens::hasData((screens::Id)current)) {
+      step(1);
+      if (!screens::hasData((screens::Id)current)) current = screens::Clock;
+    }
   }
 
   render();
@@ -200,3 +217,21 @@ void loop() {
   }
   delay(2);
 }
+
+namespace control {
+void next() { step(1); }
+void prev() { step(-1); }
+void togglePause() {
+  ::paused = !::paused;
+  switchedAt = millis();
+  redraw = true;
+}
+bool paused() { return ::paused; }
+void show(screens::Id id) {
+  if (id < 0 || id >= screens::kCount) return;
+  ::current = id;
+  switchedAt = millis();
+  redraw = true;
+}
+screens::Id current() { return (screens::Id)::current; }
+}  // namespace control

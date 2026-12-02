@@ -1,14 +1,19 @@
 #include "web.h"
 
+#include <ArduinoJson.h>
 #include <ESPmDNS.h>
 #include <WebServer.h>
 #include <WiFi.h>
 #include <esp_ota_ops.h>
 
+#include "control.h"
+#include "data.h"
 #include "display.h"
 #include "light.h"
+#include "settings.h"
 #include "updater.h"
 #include "version.h"
+#include "web_page.h"  // generated from firmware/web/index.html by tools/embed_web.py
 #include "wifi_setup.h"
 
 namespace web {
@@ -18,92 +23,220 @@ volatile bool updateRequested = false;
 String lastCheck = "not checked yet";
 String uploadError;
 
-String uptime() {
-  uint32_t s = millis() / 1000;
-  char b[32];
-  snprintf(b, sizeof(b), "%lud %02lu:%02lu:%02lu", (unsigned long)(s / 86400), (unsigned long)(s / 3600 % 24),
-           (unsigned long)(s / 60 % 60), (unsigned long)(s % 60));
-  return b;
+struct Meta {
+  screens::Id id;
+  const char* name;
+  const char* desc;
+};
+const Meta kCatalogue[] = {
+    {screens::Clock, "Clock", "Time and date"},
+    {screens::Weather, "Weather", "Now, with today's high and low"},
+    {screens::Forecast, "Forecast", "The next three days"},
+    {screens::Air, "Air quality", "European AQI, PM2.5 and PM10"},
+    {screens::Uv, "UV index", "Now, and today's peak"},
+    {screens::Wind, "Wind", "Speed, direction and humidity"},
+    {screens::Sun, "Sun", "Sunrise, sunset and daylight left"},
+};
+
+int idFromName(const char* n) {
+  if (!n) return -1;
+  for (int i = 0; i < screens::kCount; i++)
+    if (strcmp(n, screens::name((screens::Id)i)) == 0) return i;
+  return -1;
 }
 
-const char kStyle[] =
-    "<meta name=viewport content='width=device-width,initial-scale=1'><style>"
-    "body{font:16px system-ui;margin:24px;max-width:480px;color:#222}"
-    "td{padding:4px 12px 4px 0;vertical-align:top}td:first-child{color:#777}"
-    "button,input{font:inherit;padding:10px 14px;margin:6px 0;border-radius:6px}"
-    "button{background:#c2462a;color:#fff;border:0}button.plain{background:#eee;color:#222}"
-    "form{margin:0 0 10px}h3{margin-top:28px}</style>";
+void sendJson(int code, JsonDocument& doc) {
+  String out;
+  serializeJson(doc, out);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(code, "application/json", out);
+}
 
-void handleRoot() {
-  const esp_partition_t* run = esp_ota_get_running_partition();
-  String p = String("<!doctype html><title>Kapselwerk</title>") + kStyle + "<h2>Kapselwerk</h2><table>";
-  p += "<tr><td>Firmware</td><td>" + String(fwVersion()) + " (" + updater::bootState() + ", slot " +
-       (run ? run->label : "?") + ")</td></tr>";
-  p += "<tr><td>Updates</td><td>" + lastCheck + "</td></tr>";
-  if (!updater::rolledBack().isEmpty())
-    p += "<tr><td>Rolled back</td><td><b>" + updater::rolledBack() +
-         "</b> did not run 60 s, so Kapselwerk went back to " + fwVersion() + "</td></tr>";
-  p += "<tr><td>Light</td><td>" +
-       (light::present() ? String(light::lux(), 1) + " lux, " + (light::night() ? "night (red, dim)" : "day")
-        : light::lost()  ? String("sensor stopped answering: staying in day mode")
-                         : String("no sensor")) +
-       "</td></tr>";
-  p += "<tr><td>Wi-Fi</td><td>" + WiFi.SSID() + ", " + String(WiFi.RSSI()) + " dBm, " +
-       WiFi.localIP().toString() + "</td></tr>";
-  p += "<tr><td>Up</td><td>" + uptime() + "</td></tr>";
-  p += "<tr><td>Memory</td><td>" + String(ESP.getFreeHeap() / 1024) + " KB free, PSRAM " +
-       String(ESP.getFreePsram() / 1024) + " KB free</td></tr></table>";
-  if (light::present()) {
-    p += "<h3>Night mode</h3><form method=post action=/light>"
-         "Red and dim below <input name=night type=number step=0.1 min=0 style='width:80px' value=" +
-         String(light::nightOn(), 1) +
-         "> lux, back to day above <input name=day type=number step=0.1 min=0 style='width:80px' value=" +
-         String(light::dayOn(), 1) +
-         "> lux. <button class=plain>Save</button></form>"
-         "<p>The reading above is live: reload to see it change. Set the first a little above what the room "
-         "reads with the lights off, the second a little below what it reads with them on.</p>";
+void sendError(int code, const char* msg) {
+  JsonDocument d;
+  d["error"] = msg;
+  sendJson(code, d);
+}
+
+void fillSettings(JsonObject o) {
+  JsonArray sc = o["screens"].to<JsonArray>();
+  for (int i = 0; i < settings::screenCount(); i++) {
+    const settings::ScreenCfg& c = settings::screen(i);
+    JsonObject e = sc.add<JsonObject>();
+    e["id"] = screens::name(c.id);
+    e["enabled"] = c.enabled;
+    e["seconds"] = c.seconds;
   }
-  p += "<h3>Brightness</h3><form method=post action=/brightness>"
-       "Day <input name=day type=number min=8 max=255 style='width:80px' value=" +
-       String(display::dayLevel()) +
-       "> night <input name=night type=number min=1 max=255 style='width:80px' value=" +
-       String(display::nightLevel()) +
-       "> (out of 255) <button class=plain>Save</button></form>";
-  p += "<h3>Update</h3><form method=post action=/update/check><button>Update now</button></form>"
-       "<p>Checks github.com/" KAPSEL_REPO " for a newer release and installs it.</p>"
-       "<form method=post action=/update/upload enctype=multipart/form-data>"
-       "<input type=file name=fw accept='.bin'><button class=plain>Upload firmware.bin</button></form>";
-  p += "<h3>Other</h3><form method=post action=/restart><button class=plain>Restart</button></form>"
-       "<form method=post action=/wifi/forget onsubmit=\"return confirm('Forget the Wi-Fi network and "
-       "open the setup hotspot?')\"><button class=plain>Forget Wi-Fi</button></form>";
-  server.send(200, "text/html", p);
+  JsonObject d = o["display"].to<JsonObject>();
+  d["day"] = display::dayLevel();
+  d["night"] = display::nightLevel();
+  d["night_below"] = light::nightOn();
+  d["day_above"] = light::dayOn();
 }
 
-void reply(const String& msg, int refreshSec) {
-  String p = String("<!doctype html>") + kStyle;
-  if (refreshSec) p += "<meta http-equiv=refresh content='" + String(refreshSec) + ";url=/'>";
-  p += "<p>" + msg + "</p><p><a href=/>Back</a></p>";
-  server.send(200, "text/html", p);
+void fillStatus(JsonObject o) {
+  o["slide_id"] = screens::name(control::current());
+  o["paused"] = control::paused();
+  o["night"] = display::night();
+  o["brightness"] = display::brightness();
+  o["light"] = light::present() ? "ok" : light::lost() ? "lost" : "none";
+  if (light::present()) o["lux"] = roundf(light::lux() * 10) / 10;
+  data::Weather w = data::weather();
+  if (w.ok) o["outdoor_c"] = roundf(w.temp * 10) / 10;
+  o["version"] = fwVersion();
+  o["boot_state"] = updater::bootState();
+  o["update"] = lastCheck;
+  if (!updater::rolledBack().isEmpty()) o["rolled_back"] = updater::rolledBack();
+  const esp_partition_t* run = esp_ota_get_running_partition();
+  o["slot"] = run ? run->label : "?";
+  o["ip"] = WiFi.localIP().toString();
+  o["ssid"] = WiFi.SSID();
+  o["rssi"] = WiFi.RSSI();
+  o["uptime_s"] = millis() / 1000;
+  o["heap_kb"] = ESP.getFreeHeap() / 1024;
+  o["psram_kb"] = ESP.getFreePsram() / 1024;
+}
+
+void handleState() {
+  JsonDocument doc;
+  fillSettings(doc["settings"].to<JsonObject>());
+  JsonArray cat = doc["catalogue"]["screens"].to<JsonArray>();
+  for (const Meta& m : kCatalogue) {
+    JsonObject e = cat.add<JsonObject>();
+    e["id"] = screens::name(m.id);
+    e["name"] = m.name;
+    e["desc"] = m.desc;
+  }
+  fillStatus(doc["status"].to<JsonObject>());
+  sendJson(200, doc);
+}
+
+void handleStatus() {
+  JsonDocument doc;
+  fillStatus(doc.to<JsonObject>());
+  sendJson(200, doc);
+}
+
+void handleSettings() {
+  JsonDocument in;
+  if (deserializeJson(in, server.arg("plain")) || !in.is<JsonObject>()) return sendError(400, "expected an object");
+  JsonArray sc = in["screens"];
+  if (!sc.isNull()) {
+    settings::ScreenCfg list[screens::kCount];
+    int n = 0;
+    for (JsonObject e : sc) {
+      int id = idFromName(e["id"]);
+      if (id < 0 || n >= screens::kCount) continue;
+      list[n++] = {(screens::Id)id, e["enabled"] | true, (uint16_t)(e["seconds"] | 20)};
+    }
+    settings::setScreens(list, n);
+  }
+  JsonObject d = in["display"];
+  if (!d.isNull()) {
+    if (d["day"].is<int>() || d["night"].is<int>())
+      display::setLevels(d["day"] | display::dayLevel(), d["night"] | display::nightLevel());
+    if (d["night_below"].is<float>() || d["day_above"].is<float>()) {
+      if (!light::setLevels(d["night_below"] | light::nightOn(), d["day_above"] | light::dayOn()))
+        return sendError(400, "The night level must be lower than the day level");
+    }
+  }
+  JsonDocument out;
+  fillSettings(out.to<JsonObject>());
+  sendJson(200, out);
+}
+
+void handleAction() {
+  JsonDocument in;
+  if (deserializeJson(in, server.arg("plain"))) return sendError(400, "expected an object");
+  const char* name = in["name"] | "";
+  bool ok = true;
+  if (!strcmp(name, "next")) control::next();
+  else if (!strcmp(name, "prev")) control::prev();
+  else if (!strcmp(name, "pause")) control::togglePause();
+  else if (!strcmp(name, "show")) {
+    int id = idFromName(in["arg"]);
+    if (id < 0) ok = false;
+    else control::show((screens::Id)id);
+  } else if (!strcmp(name, "update")) updateRequested = true;
+  else if (!strcmp(name, "restart") || !strcmp(name, "wifi_forget")) {
+    if (!strcmp(name, "wifi_forget")) wifi::forget();
+    JsonDocument d;
+    d["ok"] = true;
+    sendJson(200, d);
+    delay(600);
+    ESP.restart();
+  } else ok = false;
+  JsonDocument d;
+  d["ok"] = ok;
+  sendJson(ok ? 200 : 400, d);
+}
+
+// The live frame, halved to 180 x 180 (2 x 2 average), as a top-down 16-bit
+// BMP with RGB565 bit fields: browsers show it as is, no encoder needed.
+void handleScreen() {
+  const int W = 180, H = 180;
+  uint16_t* px = display::canvas().pixels();
+  if (!px) return sendError(503, "no frame");
+  uint8_t head[66] = {'B', 'M'};
+  auto put32 = [&](int at, uint32_t v) {
+    for (int i = 0; i < 4; i++) head[at + i] = v >> (8 * i);
+  };
+  put32(2, sizeof(head) + W * H * 2);
+  put32(10, sizeof(head));
+  put32(14, 40);
+  put32(18, W);
+  put32(22, (uint32_t)-H);  // negative: rows top to bottom
+  head[26] = 1;             // planes
+  head[28] = 16;            // bits per pixel
+  put32(30, 3);             // BI_BITFIELDS
+  put32(34, W * H * 2);
+  put32(54, 0xF800);
+  put32(58, 0x07E0);
+  put32(62, 0x001F);
+  server.setContentLength(sizeof(head) + W * H * 2);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "image/bmp", "");
+  server.sendContent((const char*)head, sizeof(head));
+  static uint16_t row[W];
+  for (int y = 0; y < H; y++) {
+    const uint16_t* a = px + (2 * y) * Canvas::W;
+    const uint16_t* b = a + Canvas::W;
+    for (int x = 0; x < W; x++) {
+      uint16_t p[4] = {a[2 * x], a[2 * x + 1], b[2 * x], b[2 * x + 1]};
+      int r = 0, g = 0, bl = 0;
+      for (uint16_t q : p) {
+        r += q >> 11;
+        g += (q >> 5) & 63;
+        bl += q & 31;
+      }
+      row[x] = ((r / 4) << 11) | ((g / 4) << 5) | (bl / 4);
+    }
+    server.sendContent((const char*)row, sizeof(row));
+  }
 }
 }  // namespace
 
 void begin() {
-  server.on("/", handleRoot);
-  server.on("/update/check", HTTP_POST, [] {
-    updateRequested = true;
-    reply("Checking GitHub for a newer release. If there is one, the screen shows the progress and "
-          "Kapselwerk restarts. This page reloads in 60 s.",
-          60);
+  server.on("/", HTTP_GET, [] {
+    server.sendHeader("Content-Encoding", "gzip");
+    server.sendHeader("Cache-Control", "no-cache");
+    server.send_P(200, "text/html; charset=utf-8", (const char*)kWebPageGz, sizeof(kWebPageGz));
   });
+  server.on("/api/state", HTTP_GET, handleState);
+  server.on("/api/status", HTTP_GET, handleStatus);
+  server.on("/api/screen.bmp", HTTP_GET, handleScreen);
+  server.on("/api/settings", HTTP_POST, handleSettings);
+  server.on("/api/action", HTTP_POST, handleAction);
   server.on(
-      "/update/upload", HTTP_POST,
+      "/api/update/upload", HTTP_POST,
       [] {
+        JsonDocument d;
+        d["ok"] = uploadError.isEmpty();
+        if (!uploadError.isEmpty()) d["error"] = uploadError;
+        sendJson(uploadError.isEmpty() ? 200 : 400, d);
         if (uploadError.isEmpty()) {
-          reply("Installed. Restarting; this page reloads in 20 s.", 20);
           delay(800);
           ESP.restart();
-        } else {
-          reply("Upload failed: " + uploadError, 0);
         }
       },
       [] {
@@ -119,28 +252,7 @@ void begin() {
           uploadError = "upload aborted";
         }
       });
-  server.on("/brightness", HTTP_POST, [] {
-    display::setLevels(server.arg("day").toInt(), server.arg("night").toInt());
-    reply("Saved: day " + String(display::dayLevel()) + ", night " + String(display::nightLevel()) + ".", 3);
-  });
-  server.on("/light", HTTP_POST, [] {
-    float n = server.arg("night").toFloat(), d = server.arg("day").toFloat();
-    if (light::setLevels(n, d))
-      reply("Saved: night below " + String(n, 1) + " lux, day above " + String(d, 1) + " lux.", 3);
-    else
-      reply("Not saved: the night level must be lower than the day level (both 0 to 1000 lux).", 0);
-  });
-  server.on("/restart", HTTP_POST, [] {
-    reply("Restarting; this page reloads in 15 s.", 15);
-    delay(500);
-    ESP.restart();
-  });
-  server.on("/wifi/forget", HTTP_POST, [] {
-    wifi::forget();
-    reply("Forgotten. Kapselwerk restarts and opens the Kapselwerk-Setup hotspot.", 0);
-    delay(800);
-    ESP.restart();
-  });
+  server.onNotFound([] { sendError(404, "not found"); });
   server.begin();
   if (MDNS.begin("kapselwerk")) MDNS.addService("http", "tcp", 80);
 }

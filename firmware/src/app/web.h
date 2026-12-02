@@ -1,6 +1,14 @@
-// The capsule's own page at http://kapselwerk.local (normal mode only):
-// status, "Update now", a firmware upload as a fallback, forget Wi-Fi, restart.
-// The full control page (web_ui.html and its JSON API, brief §7) comes later.
+// The control page at http://kapselwerk.local: Pultwerk01's page (web_ui.html)
+// adapted to Kapselwerk (firmware/web/index.html, built into the firmware),
+// and its JSON API (brief §7), same shape as Pultwerk01's web.py:
+//
+//   GET  /                   the page (gzip)
+//   GET  /api/state          settings + catalogue + status
+//   GET  /api/status         live status (the page polls it every 2 s)
+//   GET  /api/screen.bmp     what the round screen shows, 180 x 180
+//   POST /api/settings       partial settings JSON, applied and saved; returns the settings
+//   POST /api/action         {"name": "next"|"prev"|"pause"|"show"|"update"|"restart"|"wifi_forget", "arg": ...}
+//   POST /api/update/upload  a firmware.bin (multipart), installed, then restart
 #pragma once
 #include <Arduino.h>
 
