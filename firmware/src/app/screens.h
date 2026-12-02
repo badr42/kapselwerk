@@ -22,6 +22,9 @@ const char* name(Id id);
 void nightClock(const struct tm& now, bool synced);
 void nightDetail(const struct tm& now, bool synced);
 
+// The plane radar (RADAR key), Pultwerk01's slide_radar; works in both palettes.
+void radar();
+
 // A small mark at the bottom of the face while the rotation is paused.
 void pauseMark();
 

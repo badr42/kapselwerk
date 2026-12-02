@@ -21,7 +21,13 @@ void loop();       // reads every 500 ms
 bool present();    // answering now
 bool lost();       // was there, but no reading for 10 s: night mode is off
 float lux();       // smoothed; -1 if no sensor
-bool night();
+bool night();       // what the capsule shows: the manual choice if there is one, else the sensor's
+bool manual();      // night() is a manual choice (page button or holding RADAR)
+// Flips night and day by hand (Badr, 3 Dec). The choice lasts until the room
+// agrees with it: forced night ends when the lights go off (the sensor then
+// says night too), forced day when they come on; so the next evening is
+// automatic again. Flipping back clears it at once.
+void toggleManual();
 
 float nightOn();   // go to night below this (lux)
 float dayOn();     // back to day above this (lux)

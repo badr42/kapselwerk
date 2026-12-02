@@ -11,6 +11,7 @@ Countdown cd = {"HOLIDAY", "2027-01-01"};
 Ticker tks[kMaxTickers];
 int tkCount = 0;
 SemaphoreHandle_t tkLock;
+Radar rd;
 
 void copyStr(char* dst, size_t n, const char* src, bool upper) {
   size_t i = 0;
@@ -46,8 +47,15 @@ void begin() {
     p.begin("misc", true);
     String c = p.getString("countdown", "");
     String t = p.getString("tickers", "");
+    String r = p.getString("radar", "");
     p.end();
     JsonDocument d;
+    if (r.length() && !deserializeJson(d, r)) {
+      rd.home = d["home"] | true;
+      rd.lat = d["lat"] | 0.0f;
+      rd.lon = d["lon"] | 0.0f;
+      rd.radiusNm = constrain((int)(d["radius_nm"] | 20), 2, 150);
+    }
     if (c.length() && !deserializeJson(d, c)) {
       copyStr(cd.label, sizeof(cd.label), d["label"] | "", true);
       copyStr(cd.date, sizeof(cd.date), d["date"] | "", false);
@@ -134,6 +142,33 @@ void setTickers(const Ticker* in, int n) {
   Preferences p;
   p.begin("misc", false);
   p.putString("tickers", s);
+  p.end();
+}
+
+Radar radar() {
+  xSemaphoreTake(tkLock, portMAX_DELAY);
+  Radar r = rd;
+  xSemaphoreGive(tkLock);
+  return r;
+}
+
+void setRadar(const Radar& in) {
+  Radar r = in;
+  r.radiusNm = constrain(r.radiusNm, 2, 150);
+  if (!(r.lat >= -90 && r.lat <= 90 && r.lon >= -180 && r.lon <= 180)) r.home = true;
+  xSemaphoreTake(tkLock, portMAX_DELAY);
+  rd = r;
+  xSemaphoreGive(tkLock);
+  JsonDocument d;
+  d["home"] = r.home;
+  d["lat"] = r.lat;
+  d["lon"] = r.lon;
+  d["radius_nm"] = r.radiusNm;
+  String s;
+  serializeJson(d, s);
+  Preferences p;
+  p.begin("misc", false);
+  p.putString("radar", s);
   p.end();
 }
 

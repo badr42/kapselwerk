@@ -8,7 +8,8 @@
 namespace light {
 namespace {
 bool ok = false, wasOk = false;
-bool isNight = false;
+bool isNight = false;     // the sensor's own decision
+int manualMode = -1;      // -1 none, 0 forced day, 1 forced night
 uint32_t lastGood = 0;
 float smooth = -1;
 uint32_t lastRead = 0, condSince = 0;
@@ -71,12 +72,23 @@ void loop() {
     condSince = 0;
     Serial.printf("Night mode %s (%.1f lux)\n", isNight ? "on" : "off", smooth);
   }
+  // the room has come round to the manual choice: hand back to the sensor
+  if (manualMode >= 0 && (manualMode == 1) == isNight) {
+    manualMode = -1;
+    Serial.println("Manual night/day ended: the room agrees");
+  }
 }
 
 bool present() { return ok; }
 bool lost() { return wasOk && !ok; }
 float lux() { return ok ? smooth : -1; }
-bool night() { return isNight; }
+bool night() { return manualMode >= 0 ? manualMode == 1 : isNight; }
+bool manual() { return manualMode >= 0; }
+void toggleManual() {
+  bool want = !night();
+  manualMode = (want == isNight) ? -1 : (want ? 1 : 0);
+  Serial.printf("Manual: %s\n", want ? "night" : "day");
+}
 float nightOn() { return onBelow; }
 float dayOn() { return offAbove; }
 

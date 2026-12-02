@@ -16,6 +16,10 @@
 // brightens like a sunrise; while it rings, press to snooze, hold (or press
 // RADAR) to stop.
 //
+// RADAR key: press = the plane radar (on top of whatever shows; off again
+// with another press, or by itself after 15 min); hold = night/day by hand
+// (light.h: it lasts until the room agrees).
+//
 // Under it all: Wi-Fi with the setup hotspot, network time, and updates from
 // GitHub Releases with rollback (brief §10 OTA-01).
 
@@ -51,6 +55,18 @@ uint32_t detailUntil = 0;  // night: showing the fuller view until then
 bool redraw = true;
 int lastMinute = -1, lastSecond = -1;
 uint32_t lastSlowRedraw = 0;
+
+// Plane radar
+constexpr uint32_t kRadarMaxMs = 15 * 60000UL;  // a nightstand: don't leave it on all night
+bool radarShown = false;
+uint32_t radarSince = 0;
+
+void setRadar(bool on) {
+  radarShown = on;
+  radarSince = millis();
+  data::radarActive(on);
+  redraw = true;
+}
 
 // Setting the alarm with the knob
 constexpr uint32_t kSetTimeoutMs = 15000;
@@ -166,6 +182,16 @@ void render() {
     redraw = true;
   }
   static uint32_t lastAlarmFrame = 0;
+  if (radarShown && !setting && !noticeUntil && as != wake::State::Ringing && as != wake::State::Sunrise) {
+    static uint32_t lastRadarFrame = 0;
+    if (!redraw && now - lastRadarFrame < 250) return;  // planes glide between reports
+    redraw = false;
+    lastRadarFrame = now;
+    lastMinute = -1;
+    screens::radar();
+    display::push();
+    return;
+  }
   if (setting || noticeUntil || as == wake::State::Ringing || as == wake::State::Sunrise) {
     // ringing breathes (a frame every 100 ms), the sunrise brightens (every second)
     uint32_t every = as == wake::State::Ringing && !setting && !noticeUntil ? 100 : 1000;
@@ -298,7 +324,21 @@ void loop() {
   // Knob (and RADAR, which stops a ringing alarm)
   int turns = knobs::takeTurns();
   knobs::Press press = knobs::next();
-  knobs::Press radar = knobs::radar();  // the plane radar comes in v0.8
+  knobs::Press radar = knobs::radar();
+  if (as != wake::State::Ringing && as != wake::State::Snoozed && !setting) {
+    if (radar == knobs::Press::Short) control::toggleRadar();
+    else if (radar == knobs::Press::Long) {
+      light::toggleManual();
+      showNotice(light::night() ? "NIGHT" : "DAY", "");
+    }
+  }
+  if (radarShown && millis() - radarSince > kRadarMaxMs) setRadar(false);
+  // with the radar up, the knob's turn and press close it first
+  if (radarShown && as == wake::State::Idle && !setting && (turns || press == knobs::Press::Short)) {
+    setRadar(false);
+    turns = 0;
+    press = knobs::Press::None;
+  }
   if (as == wake::State::Ringing) {
     if (press == knobs::Press::Short) wake::snooze();
     else if (press == knobs::Press::Long || radar != knobs::Press::None) wake::stop();
@@ -378,4 +418,6 @@ void show(screens::Id id) {
   redraw = true;
 }
 screens::Id current() { return (screens::Id)::current; }
+void toggleRadar() { setRadar(!radarShown); }
+bool radarOn() { return radarShown; }
 }  // namespace control

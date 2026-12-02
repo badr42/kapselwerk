@@ -39,4 +39,14 @@ struct Ticker {
 // A copy; safe from any task.
 int tickers(Ticker* out);
 void setTickers(const Ticker* in, int n);
+
+// Plane radar: centred on home (brief §6 item 6) or a chosen point; range in
+// nautical miles from the centre to the outer ring (Pultwerk01's radius_nm).
+struct Radar {
+  bool home = true;
+  float lat = 0, lon = 0;
+  int radiusNm = 20;
+};
+Radar radar();  // safe from any task
+void setRadar(const Radar& r);
 }  // namespace settings

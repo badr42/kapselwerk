@@ -41,7 +41,7 @@ header{padding:calc(14px + env(safe-area-inset-top)) 0 6px;text-align:center}
 .live.asleep .zz{display:flex}.live.asleep img{opacity:.0}
 .now{font-size:13px;color:var(--mute);min-height:20px}
 .now b{color:var(--ink);font-weight:500}
-.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0 4px}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0 4px}
 .quick button{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:11px 0;font-size:14px}
 .quick button:active{transform:scale(.97)}
 .quick button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -157,11 +157,12 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
     <button data-act="prev" aria-label="Previous screen">‹&nbsp;Prev</button>
     <button data-act="next" aria-label="Next screen">Next&nbsp;›</button>
     <button data-act="pause" id="pauseBtn">Pause</button>
+    <button data-act="toggle_night" id="nightBtn">Night</button>
   </div>
 </header>
 
 <nav><div class="wrap" id="tabs">
-  <a href="#screens">Screens</a><a href="#alarm">Alarm</a><a href="#display">Display</a><a href="#photos">Photos</a><a href="#tickers">Tickers</a><a href="#countdown">Countdown</a><a href="#gauge">Gauge</a><a href="#firmware">Firmware</a><a href="#wifi">Wi-Fi</a>
+  <a href="#screens">Screens</a><a href="#alarm">Alarm</a><a href="#display">Display</a><a href="#photos">Photos</a><a href="#radar">Radar</a><a href="#tickers">Tickers</a><a href="#countdown">Countdown</a><a href="#gauge">Gauge</a><a href="#firmware">Firmware</a><a href="#wifi">Wi-Fi</a>
 </div></nav>
 
 <main class="wrap">
@@ -214,6 +215,22 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
     </div></div>
     <div class="grid" id="photoGrid"></div>
     <p class="hint" style="margin-top:10px">Tap a photo to show it now. A new upload comes up next; after that they come in a shuffled order.</p>
+  </section>
+
+  <section id="radar">
+    <h2>Radar</h2>
+    <p class="hint">Planes overhead, on the RADAR key (press again to leave; it closes by itself after 15 min). Holding RADAR switches night and day.</p>
+    <div class="card">
+      <div class="row"><div class="grow"><div class="name">Centre on home</div><div class="desc">Riyadh · 24.7136, 46.6753</div></div>
+        <label class="sw"><input type="checkbox" id="radarHomeOn"><span></span></label></div>
+      <div class="slider" id="radarSpot"><div class="top"><span>Centre</span><span class="val" id="radarSpotVal"></span></div>
+        <input type="text" id="radarLatLon" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="24.9576, 46.6988" aria-label="Latitude, longitude">
+        <div class="desc" style="margin-top:6px">Latitude, longitude. In Google Maps, press and hold a spot and copy the numbers it shows.</div></div>
+      <div class="row"><div class="grow"><div class="name">Range</div><div class="desc">From the centre to the outer ring</div></div>
+        <select id="radarRange" aria-label="Radar range"></select></div>
+    </div>
+    <p class="hint" style="margin-top:12px" id="radarSrc"></p>
+    <div class="btns"><button class="btn" id="radarShow">Show the radar</button></div>
   </section>
 
   <section id="tickers">
@@ -476,6 +493,41 @@ async function upload(files) {
   $("#files").value = ""; loadPhotos();
 }
 
+/* ---------- radar (Pultwerk01's) ---------- */
+const RANGES = [5, 10, 15, 20, 30, 40, 50, 75, 100];
+const fmtLL = (lat, lon) => `${(+lat).toFixed(4)}, ${(+lon).toFixed(4)}`;
+function renderRadar() {
+  const r = S.radar, nm = r.radius_nm || 20;
+  $("#radarHomeOn").checked = r.home;
+  $("#radarSpot").style.display = r.home ? "none" : "";
+  if (document.activeElement !== $("#radarLatLon")) $("#radarLatLon").value = r.lat != null && !r.home ? fmtLL(r.lat, r.lon) : (r.lat != null ? fmtLL(r.lat, r.lon) : "");
+  $("#radarSpotVal").textContent = r.home ? "" : r.lat != null ? "in use" : "not set";
+  const opts = RANGES.includes(nm) ? RANGES : [...RANGES, nm].sort((a, b) => a - b);
+  $("#radarRange").replaceChildren(...opts.map(v => h("option", {value: v, selected: v === nm}, `${v} nm · ${Math.round(v * 1.852)} km`)));
+}
+function parseLL(text) {
+  const m = String(text).trim().match(/^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const lat = +m[1], lon = +m[2];
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? {lat, lon} : null;
+}
+function wireRadar() {
+  $("#radarHomeOn").onchange = e => {
+    if (e.target.checked) save({radar: {home: true}}, 0);
+    else if (S.radar.lat != null) save({radar: {home: false}}, 0);
+    else { S.radar.home = false; renderRadar(); $("#radarLatLon").focus(); return; }   // saved once a centre is typed
+    renderRadar();
+  };
+  $("#radarLatLon").onchange = e => {
+    const ll = parseLL(e.target.value);
+    if (!ll) return toast("Type it as latitude, longitude", true);
+    save({radar: {home: false, lat: ll.lat, lon: ll.lon}}, 0);
+    e.target.blur(); renderRadar();
+  };
+  $("#radarRange").onchange = e => { save({radar: {radius_nm: +e.target.value}}, 0); renderRadar(); };
+  $("#radarShow").onclick = () => { act("radar"); toast(ST.radar ? "Radar off" : "Radar on the screen"); };
+}
+
 /* ---------- alarm ---------- */
 const DAYS = ["S", "M", "T", "W", "T", "F", "S"];
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -538,7 +590,8 @@ function renderStatusBits() {
   if (s.rolled_back) $("#rollbackLine").textContent = `${s.rolled_back} did not run for a minute, so Kapselwerk went back to ${s.version}.`;
   kv($("#wifiInfo"), [["Network", s.ssid || "–"], ["Signal", s.rssi != null ? `${s.rssi} dBm` : "–"], ["Address", s.ip ? `${s.ip} · kapselwerk.local` : "–"]]);
   $("#lux").textContent = s.lux != null ? s.lux.toFixed(1) : "–";
-  $("#lightState").textContent = s.light === "ok" ? (s.night ? "Night: red and dim" : "Day")
+  $("#lightState").textContent = s.night_manual ? (s.night ? "Night, by hand: until the lights go off" : "Day, by hand: until the lights come on")
+    : s.light === "ok" ? (s.night ? "Night: red and dim" : "Day")
     : s.light === "lost" ? "Sensor stopped answering: staying in day mode" : "No light sensor";
   $("#gaugeLive").textContent = s.outdoor_c != null ? `${Math.round(s.outdoor_c)} °C` : "";
 }
@@ -575,7 +628,13 @@ async function poll() {
     const bits = [`<b>${ST.night ? "Night" : screenName(ST.slide_id)}</b>`];
     if (ST.paused && !ST.night) bits.push("paused");
     bits.push(`${pct(ST.brightness)} %`);
+    if (ST.radar) bits[0] = "<b>Radar</b>";
+    if (ST.night_manual) bits.push("by hand");
     $("#now").innerHTML = bits.join(" · ");
+    $("#nightBtn").textContent = ST.night ? "Day" : "Night";
+    $("#nightBtn").classList.toggle("on", !!ST.night_manual);
+    $("#radarShow").textContent = ST.radar ? "Hide the radar" : "Show the radar";
+    $("#radarSrc").textContent = ST.radar_source ? "Planes: " + ST.radar_source : "";
     $("#live").classList.toggle("night", !!ST.night);
     $("#pauseBtn").textContent = ST.paused ? "Resume" : "Pause";
     $("#pauseBtn").classList.toggle("on", !!ST.paused);
@@ -594,10 +653,10 @@ async function poll() {
 }
 
 /* ---------- start ---------- */
-function renderAll() { renderScreens(); renderDisplay(); renderCountdown(); renderAlarm(); }
+function renderAll() { renderScreens(); renderDisplay(); renderCountdown(); renderAlarm(); renderRadar(); }
 async function start() {
   document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(b.dataset.act));
-  wireDisplay(); wireFirmware(); wireTickers(); wireCountdown(); wireAlarm();
+  wireDisplay(); wireFirmware(); wireTickers(); wireCountdown(); wireAlarm(); wireRadar();
   $("#files").onchange = e => e.target.files.length && upload([...e.target.files]);
   // highlight the tab of the section in view
   const tabs = [...document.querySelectorAll("#tabs a")];

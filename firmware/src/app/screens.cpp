@@ -7,6 +7,8 @@
 
 #include <Arduino.h>
 
+#include <algorithm>
+
 #include "data.h"
 #include "display.h"
 #include "fonts_inter.h"
@@ -645,6 +647,77 @@ void notice(const char* title, const char* time) {
   bool t = time && *time;
   cv().text(180, t ? 120 : 180, title, kLight15, c.fg, Canvas::Centre, 6);
   if (t) cv().text(180, 196, time, kThin84, c.fg);  // digits and colon only
+}
+
+void radar() {
+  static data::Planes pl;  // about 4 KB: kept off the stack
+  data::planes(pl);
+  const Theme& c = th();
+  const float R = 168, cx = 180, cy = 180, rad = pl.radiusNm, scale = R / rad;
+  cv().fill(c.bg);
+  for (float f : {1.0f / 3, 2.0f / 3, 1.0f}) cv().arc(cx, cy, R * f, 0, 360, 1, c.faint);
+  cv().text(cx, cy - R + 14, "N", kRegular11, c.dim);
+  cv().arc(cx, cy, 2.5f, 0, 360, 1, c.dim);
+  time_t now = time(nullptr);
+  struct Row {
+    float dist, x, y;
+    int i;
+  };
+  Row rows[data::kMaxPlanes];
+  int n = 0;
+  for (int i = 0; i < pl.n; i++) {
+    const data::Plane& p = pl.p[i];
+    // move it on from its last report along its track (Pultwerk01 does the same)
+    float dt = (float)(now - p.t) + (millis() % 1000) / 1000.0f;
+    float d = p.gs * dt / 3600, a = p.track * DEG_TO_RAD;
+    float x = p.x + d * sinf(a), y = p.y + d * cosf(a);
+    float dist = hypotf(x, y);
+    if (dist <= rad * 1.02f) rows[n++] = {dist, x, y, i};
+  }
+  std::sort(rows, rows + n, [](const Row& a, const Row& b) { return a.dist < b.dist; });
+  const uint16_t near = c.fg, other = display::night() ? c.dim : Canvas::rgb(205, 205, 210);
+  for (int k = n - 1; k >= 0; k--) {  // the nearest drawn last, on top
+    const data::Plane& p = pl.p[rows[k].i];
+    float px = cx + rows[k].x * scale, py = cy - rows[k].y * scale;
+    // the trail, fading in towards the plane
+    float lx = 0, ly = 0;
+    for (int j = 0; j <= p.trail; j++) {
+      float tx = j < p.trail ? cx + p.tx[j] * scale : px, ty = j < p.trail ? cy - p.ty[j] * scale : py;
+      if (j > 0) {
+        int g = 30 + 90 * j / max(1, p.trail);
+        uint16_t col = display::night() ? Canvas::rgb(g * 2 / 3, 0, 0) : Canvas::rgb(g, g, g + 4);
+        cv().line(lx, ly, tx, ty, 1, col);
+      }
+      lx = tx;
+      ly = ty;
+    }
+    // the arrow: tip, left wing, notch, right wing
+    float a = p.track * DEG_TO_RAD, ux = sinf(a), uy = -cosf(a);
+    const float L = 9.5f, Wd = 4.6f;
+    float tipx = px + ux * L, tipy = py + uy * L;
+    float lxw = px - ux * L * 0.6f - uy * Wd, lyw = py - uy * L * 0.6f + ux * Wd;
+    float rxw = px - ux * L * 0.6f + uy * Wd, ryw = py - uy * L * 0.6f - ux * Wd;
+    float nx = px - ux * L * 0.2f, ny = py - uy * L * 0.2f;
+    uint16_t col = k == 0 ? near : other;
+    cv().triangle(tipx, tipy, lxw, lyw, nx, ny, col);
+    cv().triangle(tipx, tipy, nx, ny, rxw, ryw, col);
+    if (k == 0) cv().arc(px, py, 12, 0, 360, 1, c.dim);
+  }
+  if (n) {
+    const data::Plane& p = pl.p[rows[0].i];
+    cv().text(cx, 300, p.name[0] ? p.name : p.hex, kLight15, c.fg, Canvas::Centre, 3);
+    char alt[16] = "", sub[40];
+    if (p.alt >= 18000) snprintf(alt, sizeof(alt), "FL%03d", p.alt / 100);
+    else if (p.alt >= 0) snprintf(alt, sizeof(alt), "%d,%03d FT", p.alt / 1000, p.alt % 1000);
+    if (p.alt >= 0 && p.alt < 1000) snprintf(alt, sizeof(alt), "%d FT", p.alt);
+    snprintf(sub, sizeof(sub), "%s%s%.1f NM", alt, alt[0] ? "  ·  " : "", rows[0].dist);
+    cv().text(cx, 322, sub, kLight13, c.dim);
+  } else {
+    cv().text(cx, 306, pl.ok ? "NO AIRCRAFT" : "LOOKING FOR AIRCRAFT", kLight13, c.dim, Canvas::Centre, 5);
+  }
+  char r[12];
+  snprintf(r, sizeof(r), "%d NM", (int)rad);
+  cv().text(cx, cy - R + 30, r, kRegular11, c.faint, Canvas::Centre, 2);
 }
 
 void pauseMark() {

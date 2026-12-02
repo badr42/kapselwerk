@@ -90,6 +90,14 @@ void fillSettings(JsonObject o) {
     e["symbol"] = t[i].symbol;
     e["label"] = t[i].label;
   }
+  settings::Radar rd = settings::radar();
+  JsonObject ro = o["radar"].to<JsonObject>();
+  ro["home"] = rd.home;
+  if (!rd.home || rd.lat != 0 || rd.lon != 0) {
+    ro["lat"] = rd.lat;
+    ro["lon"] = rd.lon;
+  }
+  ro["radius_nm"] = rd.radiusNm;
   const wake::Config& a = wake::config();
   JsonObject al = o["alarm"].to<JsonObject>();
   al["enabled"] = a.enabled;
@@ -122,6 +130,9 @@ void fillStatus(JsonObject o) {
   int nl = data::liveSymbols(live, settings::kMaxTickers);
   JsonArray q = o["quotes_ok"].to<JsonArray>();
   for (int i = 0; i < nl; i++) q.add(live[i]);
+  o["radar"] = control::radarOn();
+  o["radar_source"] = data::radarSource();
+  o["night_manual"] = light::manual();
   wake::State as = wake::state();
   o["alarm_state"] = as == wake::State::Ringing ? "ringing" : as == wake::State::Snoozed ? "snoozed"
                    : as == wake::State::Sunrise ? "sunrise" : "idle";
@@ -193,6 +204,17 @@ void handleSettings() {
     }
     settings::setTickers(list, n);
   }
+  JsonObject rr = in["radar"];
+  if (!rr.isNull()) {
+    settings::Radar r = settings::radar();
+    if (rr["home"].is<bool>()) r.home = rr["home"];
+    if (rr["lat"].is<float>() && rr["lon"].is<float>()) {
+      r.lat = rr["lat"];
+      r.lon = rr["lon"];
+    }
+    if (rr["radius_nm"].is<int>()) r.radiusNm = rr["radius_nm"];
+    settings::setRadar(r);
+  }
   JsonObject al = in["alarm"];
   if (!al.isNull()) {
     wake::Config c = wake::config();
@@ -246,6 +268,10 @@ void handleAction() {
       photos::pin(n);
       control::show(screens::Photo);
     }
+  } else if (!strcmp(name, "radar")) {
+    control::toggleRadar();
+  } else if (!strcmp(name, "toggle_night")) {
+    light::toggleManual();
   } else if (!strcmp(name, "sound_test")) {
     sound::play(sound::Chime, in["arg"] | (int)wake::config().volume);
   } else if (!strcmp(name, "alarm_stop")) {

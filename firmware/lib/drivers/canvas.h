@@ -101,6 +101,21 @@ class Canvas {
     });
   }
 
+  // A filled triangle with smooth edges (signed distance to its three edges).
+  void triangle(float ax, float ay, float bx, float by, float cx, float cy, uint16_t c) {
+    float area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (fabsf(area) < 1e-3f) return;
+    float s = area > 0 ? 1 : -1;  // orient the edges so inside is negative
+    auto edge = [&](float x, float y, float x0, float y0, float x1, float y1) {
+      float ex = x1 - x0, ey = y1 - y0, len = hypotf(ex, ey);
+      return -s * (ex * (y - y0) - ey * (x - x0)) / len;
+    };
+    fillSdf(min(ax, min(bx, cx)) - 1, min(ay, min(by, cy)) - 1, max(ax, max(bx, cx)) + 1, max(ay, max(by, cy)) + 1, c,
+            [&](float x, float y) {
+              return max(edge(x, y, ax, ay, bx, by), max(edge(x, y, bx, by, cx, cy), edge(x, y, cx, cy, ax, ay)));
+            });
+  }
+
   // --- text
   enum Align { Left, Centre, Right };
   // Draws s (UTF-8) with its capitals' vertical middle at y, like Pultwerk01's

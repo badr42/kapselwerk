@@ -16,6 +16,12 @@ Weather w;
 Air a;
 Prayer pr;
 Quote quotes[settings::kMaxTickers];
+Planes* pl = nullptr;  // in PSRAM (about 4 KB)
+volatile bool radarOn = false;
+float areaLat = 0, areaLon = 0;
+int areaRad = 0;
+String source = "not asked yet";
+uint32_t refusedUntil = 0;  // airplanes.live said 403: leave it alone for an hour
 
 bool getJson(const String& url, JsonDocument& doc) {
   WiFiClientSecure tls;
@@ -211,8 +217,111 @@ void fetchQuotes() {
   }
 }
 
+// Pultwerk01's fetch_planes + ingest_planes.
+bool fetchPlanes() {
+  settings::Radar r = settings::radar();
+  float lat = r.home ? kLat : r.lat, lon = r.home ? kLon : r.lon;
+  if (lat != areaLat || lon != areaLon || r.radiusNm != areaRad) {  // moved or resized: start over
+    xSemaphoreTake(lock, portMAX_DELAY);
+    pl->n = 0;
+    pl->ok = false;
+    pl->radiusNm = r.radiusNm;
+    xSemaphoreGive(lock);
+    areaLat = lat;
+    areaLon = lon;
+    areaRad = r.radiusNm;
+  }
+  JsonDocument filter;  // keep only what the radar draws
+  JsonObject f = filter["ac"].add<JsonObject>();
+  for (const char* k : {"hex", "flight", "r", "lat", "lon", "alt_baro", "gs", "track", "true_heading"}) f[k] = true;
+  JsonDocument doc;
+  bool got = false;
+  String why;
+  for (const char* host : {"api.airplanes.live", "api.adsb.lol"}) {
+    bool primary = !strcmp(host, "api.airplanes.live");
+    if (primary && refusedUntil && (int32_t)(millis() - refusedUntil) < 0) {
+      why = "airplanes.live refused access (403); ";
+      continue;
+    }
+    char url[160];
+    snprintf(url, sizeof(url), "https://%s/v2/point/%.4f/%.4f/%d", host, lat, lon, (int)(r.radiusNm * 1.15f + 1));
+    WiFiClientSecure tls;
+    tls.setCACert(kTlsRoots);
+    HTTPClient http;
+    if (!http.begin(tls, url)) continue;
+    http.setUserAgent(String("Kapselwerk/") + fwVersion());
+    http.setTimeout(6000);
+    int code = http.GET();
+    if (code == 200) got = !deserializeJson(doc, http.getString(), DeserializationOption::Filter(filter));
+    http.end();
+    if (primary && code == 403) {
+      refusedUntil = millis() + 3600000UL;
+      why = "airplanes.live refused access (403); ";
+      Serial.println("airplanes.live: 403, it asks API users to contact it. Using adsb.lol for an hour.");
+    }
+    if (got) {
+      xSemaphoreTake(lock, portMAX_DELAY);
+      source = why + "data from " + String(host + 4);  // drop "api."
+      xSemaphoreGive(lock);
+      break;
+    }
+    why += String(host + 4) + " answered " + code + "; ";
+  }
+  if (!got) {
+    xSemaphoreTake(lock, portMAX_DELAY);
+    source = why.length() ? why.substring(0, why.length() - 2) : "no answer";
+    xSemaphoreGive(lock);
+    return false;
+  }
+  time_t now = time(nullptr);
+  float kx = 60 * cosf(lat * DEG_TO_RAD);
+  xSemaphoreTake(lock, portMAX_DELAY);
+  for (JsonObject a : doc["ac"].as<JsonArray>()) {
+    if (!a["lat"].is<float>() || !a["lon"].is<float>()) continue;
+    if (a["alt_baro"].is<const char*>()) continue;  // "ground"
+    const char* hex = a["hex"] | "";
+    int k = -1;
+    for (int i = 0; i < pl->n; i++)
+      if (!strcmp(pl->p[i].hex, hex)) k = i;
+    if (k < 0) {
+      if (pl->n >= kMaxPlanes) continue;
+      k = pl->n++;
+      pl->p[k] = Plane();
+      strlcpy(pl->p[k].hex, hex, sizeof(pl->p[k].hex));
+    }
+    Plane& p = pl->p[k];
+    p.x = ((float)a["lon"] - lon) * kx;
+    p.y = ((float)a["lat"] - lat) * 60;
+    p.track = a["track"] | (a["true_heading"] | 0.0f);
+    p.gs = a["gs"] | 0.0f;
+    p.alt = a["alt_baro"].is<int>() ? (int)a["alt_baro"] : -1;
+    const char* nm = a["flight"] | (a["r"] | hex);
+    while (*nm == ' ') nm++;
+    strlcpy(p.name, nm, sizeof(p.name));
+    for (char* c = p.name + strlen(p.name) - 1; c >= p.name && *c == ' '; c--) *c = 0;
+    p.t = now;
+    if (p.trail == kTrail) {
+      memmove(p.tx, p.tx + 1, sizeof(float) * (kTrail - 1));
+      memmove(p.ty, p.ty + 1, sizeof(float) * (kTrail - 1));
+      p.trail--;
+    }
+    p.tx[p.trail] = p.x;
+    p.ty[p.trail] = p.y;
+    p.trail++;
+  }
+  // gone for 20 s: drop it
+  for (int i = 0; i < pl->n;)
+    if (now - pl->p[i].t > 20) pl->p[i] = pl->p[--pl->n];
+    else i++;
+  pl->ok = true;
+  pl->radiusNm = r.radiusNm;
+  xSemaphoreGive(lock);
+  return true;
+}
+
 void task(void*) {
-  uint32_t nextWeather = 0, nextAir = 0, nextPrayer = 0, nextQuotes = 0;
+  uint32_t nextWeather = 0, nextAir = 0, nextPrayer = 0, nextQuotes = 0, nextPlanes = 0;
+  int planeFails = 0;
   for (;;) {
     bool clockOk = time(nullptr) > 1735689600;  // 2025: the clock is set, so TLS dates check out
     if (WiFi.status() == WL_CONNECTED && clockOk) {
@@ -228,17 +337,44 @@ void task(void*) {
       bool stale = prayer().forYday != lt.tm_yday;
       if (stale || (int32_t)(now - nextPrayer) >= 0)
         nextPrayer = now + (fetchPrayer() ? 6 * 3600000UL : 60000UL);
-      if ((int32_t)(now - nextQuotes) >= 0) {
+      if ((int32_t)(now - nextQuotes) >= 0 && !radarOn) {  // the radar gets the network first
         fetchQuotes();
         nextQuotes = now + 5 * 60000UL;
       }
+      if (radarOn && (int32_t)(millis() - nextPlanes) >= 0) {
+        bool ok = fetchPlanes();
+        planeFails = ok ? 0 : planeFails + 1;
+        // Pultwerk01's poll_seconds 3, backing off on failures up to 2 min
+        nextPlanes = millis() + (ok ? 3000UL : min(120000UL, 5000UL << min(planeFails, 5)));
+      }
     }
-    vTaskDelay(pdMS_TO_TICKS(2000));
+    vTaskDelay(pdMS_TO_TICKS(radarOn ? 300 : 2000));
   }
 }
 }  // namespace
 
+String radarSource() {
+  xSemaphoreTake(lock, portMAX_DELAY);
+  String s = source;
+  xSemaphoreGive(lock);
+  return s;
+}
+
+void radarActive(bool on) {
+  if (on && !radarOn) {
+    areaRad = 0;  // start the area over: fresh planes, no stale trails
+  }
+  radarOn = on;
+}
+
+void planes(Planes& out) {
+  xSemaphoreTake(lock, portMAX_DELAY);
+  if (pl) out = *pl;
+  xSemaphoreGive(lock);
+}
+
 void begin() {
+  pl = new (ps_malloc(sizeof(Planes))) Planes();
   lock = xSemaphoreCreateMutex();
   xTaskCreatePinnedToCore(task, "data", 12288, nullptr, 1, nullptr, 0);
 }

@@ -5,6 +5,7 @@
 //   prayer times, Hijri  aladhan.com, Umm al-Qura (method 4, calendarMethod UAQ),
 //                        today and tomorrow, again when the date changes
 //   prices               Yahoo Finance chart API, every 5 min per ticker
+//   planes               airplanes.live (adsb.lol if it fails), every 3 s, only while the radar is on
 // Location: brief §6 item 6, Riyadh.
 #pragma once
 #include <Arduino.h>
@@ -54,6 +55,33 @@ struct Quote {
   float closes[40];
   int n = 0;
 };
+
+// Planes for the radar, as Pultwerk01's Data.ingest_planes: positions in
+// nautical miles from the radar's centre (x east, y north), the last 8 as a trail.
+constexpr int kMaxPlanes = 40, kTrail = 8;
+struct Plane {
+  char hex[8] = "";
+  char name[10] = "";  // callsign, else registration, else hex
+  float x = 0, y = 0;  // nm
+  float track = 0, gs = 0;  // degrees, knots
+  int alt = -1;        // ft, -1 unknown
+  time_t t = 0;        // when seen
+  float tx[kTrail], ty[kTrail];
+  int trail = 0;
+};
+struct Planes {
+  bool ok = false;     // at least one answer since the radar came on
+  float radiusNm = 20;
+  int n = 0;
+  Plane p[kMaxPlanes];
+};
+void radarActive(bool on);  // fetch planes only while the radar shows
+// Where the planes came from last, or why there are none, for the page.
+// (3 Dec 2026: airplanes.live answers 403 and asks API users to email them;
+// adsb.lol answers but has no receivers near Riyadh.)
+String radarSource();
+// Copies the planes into `out` (about 4 KB: keep it static, not on a stack).
+void planes(Planes& out);
 
 void begin();  // starts the task; it waits for Wi-Fi and the clock by itself
 Weather weather();  // a copy

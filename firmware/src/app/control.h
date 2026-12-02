@@ -10,4 +10,7 @@ void togglePause();
 bool paused();
 void show(screens::Id id);  // jump to it (and keep the rotation going from there)
 screens::Id current();
+// The plane radar on the RADAR key (and the page).
+void toggleRadar();
+bool radarOn();
 }  // namespace control
