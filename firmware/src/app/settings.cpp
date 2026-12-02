@@ -1,11 +1,22 @@
 #include "settings.h"
 
+#include <ArduinoJson.h>
 #include <Preferences.h>
 
 namespace settings {
 namespace {
 ScreenCfg list[screens::kCount];
 int count = 0;
+Countdown cd = {"HOLIDAY", "2027-01-01"};
+Ticker tks[kMaxTickers];
+int tkCount = 0;
+SemaphoreHandle_t tkLock;
+
+void copyStr(char* dst, size_t n, const char* src, bool upper) {
+  size_t i = 0;
+  for (; src && src[i] && i + 1 < n; i++) dst[i] = upper ? toupper((unsigned char)src[i]) : src[i];
+  dst[i] = 0;
+}
 
 void defaults() {
   count = 0;
@@ -29,6 +40,35 @@ void save() {
 }  // namespace
 
 void begin() {
+  tkLock = xSemaphoreCreateMutex();
+  {
+    Preferences p;
+    p.begin("misc", true);
+    String c = p.getString("countdown", "");
+    String t = p.getString("tickers", "");
+    p.end();
+    JsonDocument d;
+    if (c.length() && !deserializeJson(d, c)) {
+      copyStr(cd.label, sizeof(cd.label), d["label"] | "", true);
+      copyStr(cd.date, sizeof(cd.date), d["date"] | "", false);
+    }
+    if (t.length() && !deserializeJson(d, t) && d.is<JsonArray>()) {
+      tkCount = 0;
+      for (JsonObject o : d.as<JsonArray>()) {
+        if (tkCount >= kMaxTickers) break;
+        copyStr(tks[tkCount].symbol, sizeof(tks[0].symbol), o["symbol"] | "", true);
+        copyStr(tks[tkCount].label, sizeof(tks[0].label), o["label"] | "", true);
+        if (tks[tkCount].symbol[0]) tkCount++;
+      }
+    } else {
+      // Pultwerk01's defaults
+      copyStr(tks[0].symbol, sizeof(tks[0].symbol), "AAPL", true);
+      copyStr(tks[0].label, sizeof(tks[0].label), "AAPL", true);
+      copyStr(tks[1].symbol, sizeof(tks[1].symbol), "2222.SR", true);
+      copyStr(tks[1].label, sizeof(tks[1].label), "ARAMCO", true);
+      tkCount = 2;
+    }
+  }
   defaults();
   Preferences p;
   p.begin("screens", true);
@@ -43,6 +83,57 @@ void begin() {
     setScreens(in, n / 4);  // validates, and adds screens new in this version
     return;
   }
+  p.end();
+}
+
+Countdown countdown() { return cd; }
+
+void setCountdown(const char* label, const char* date) {
+  copyStr(cd.label, sizeof(cd.label), label, true);
+  copyStr(cd.date, sizeof(cd.date), date, false);
+  JsonDocument d;
+  d["label"] = cd.label;
+  d["date"] = cd.date;
+  String s;
+  serializeJson(d, s);
+  Preferences p;
+  p.begin("misc", false);
+  p.putString("countdown", s);
+  p.end();
+}
+
+int tickers(Ticker* out) {
+  xSemaphoreTake(tkLock, portMAX_DELAY);
+  int n = tkCount;
+  memcpy(out, tks, sizeof(Ticker) * n);
+  xSemaphoreGive(tkLock);
+  return n;
+}
+
+void setTickers(const Ticker* in, int n) {
+  Ticker clean[kMaxTickers];
+  int m = 0;
+  for (int i = 0; i < n && m < kMaxTickers; i++) {
+    copyStr(clean[m].symbol, sizeof(clean[0].symbol), in[i].symbol, true);
+    copyStr(clean[m].label, sizeof(clean[0].label), in[i].label[0] ? in[i].label : in[i].symbol, true);
+    if (clean[m].symbol[0]) m++;
+  }
+  xSemaphoreTake(tkLock, portMAX_DELAY);
+  memcpy(tks, clean, sizeof(Ticker) * m);
+  tkCount = m;
+  xSemaphoreGive(tkLock);
+  JsonDocument d;
+  JsonArray a = d.to<JsonArray>();
+  for (int i = 0; i < m; i++) {
+    JsonObject o = a.add<JsonObject>();
+    o["symbol"] = clean[i].symbol;
+    o["label"] = clean[i].label;
+  }
+  String s;
+  serializeJson(d, s);
+  Preferences p;
+  p.begin("misc", false);
+  p.putString("tickers", s);
   p.end();
 }
 
@@ -67,7 +158,7 @@ void setScreens(const ScreenCfg* in, int n) {
                 (uint16_t)constrain((int)in[i].seconds, 3, 600)};
   }
   for (int id = 0; id < screens::kCount; id++)
-    if (!seen[id]) out[m++] = {(screens::Id)id, id == screens::Clock, 20};
+    if (!seen[id]) out[m++] = {(screens::Id)id, true, 20};  // new in this version: joins the rotation
   memcpy(list, out, sizeof(out));
   count = m;
   save();

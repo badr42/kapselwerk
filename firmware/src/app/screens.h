@@ -4,10 +4,13 @@
 #include <time.h>
 
 namespace screens {
-enum Id { Clock, Weather, Forecast, Air, Uv, Wind, Sun, kCount };
+// Numbers are stored in the settings: add new screens at the end, before kCount.
+enum Id { Clock, Weather, Forecast, Air, Uv, Wind, Sun, Prayer, Hijri, Moon, Calendar, Countdown, Price, kCount };
 
 // Day rotation order. A screen with no data yet is skipped.
 bool hasData(Id id);
+// The price screen shows one ticker at a time; main picks which.
+void setTicker(int index);
 void draw(Id id, const struct tm& now, bool synced);
 // Short labels for the page and the log.
 const char* name(Id id);

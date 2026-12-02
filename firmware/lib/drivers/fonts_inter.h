@@ -7,7 +7,9 @@
 extern const Font kThin124;  // Inter-Thin.otf 124 px
 extern const Font kThin112;  // Inter-Thin.otf 112 px
 extern const Font kThin84;  // Inter-Thin.otf 84 px
+extern const Font kThin60;  // Inter-Thin.otf 60 px
 extern const Font kThin38;  // Inter-Thin.otf 38 px
+extern const Font kLight26;  // Inter-Light.otf 26 px
 extern const Font kLight15;  // Inter-Light.otf 15 px
 extern const Font kLight13;  // Inter-Light.otf 13 px
 extern const Font kRegular11;  // Inter-Regular.otf 11 px

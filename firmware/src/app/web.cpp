@@ -36,6 +36,12 @@ const Meta kCatalogue[] = {
     {screens::Uv, "UV index", "Now, and today's peak"},
     {screens::Wind, "Wind", "Speed, direction and humidity"},
     {screens::Sun, "Sun", "Sunrise, sunset and daylight left"},
+    {screens::Prayer, "Prayer times", "The next prayer, counting down (Umm al-Qura)"},
+    {screens::Hijri, "Hijri date", "Today in the Umm al-Qura calendar"},
+    {screens::Moon, "Moon", "Phase and how much is lit"},
+    {screens::Calendar, "Calendar", "This month at a glance"},
+    {screens::Countdown, "Countdown", "Days to a date you set"},
+    {screens::Price, "Prices", "Your tickers, one after another"},
 };
 
 int idFromName(const char* n) {
@@ -67,6 +73,17 @@ void fillSettings(JsonObject o) {
     e["enabled"] = c.enabled;
     e["seconds"] = c.seconds;
   }
+  settings::Countdown cd = settings::countdown();
+  o["countdown"]["label"] = cd.label;
+  o["countdown"]["date"] = cd.date;
+  settings::Ticker t[settings::kMaxTickers];
+  int n = settings::tickers(t);
+  JsonArray tk = o["tickers"].to<JsonArray>();
+  for (int i = 0; i < n; i++) {
+    JsonObject e = tk.add<JsonObject>();
+    e["symbol"] = t[i].symbol;
+    e["label"] = t[i].label;
+  }
   JsonObject d = o["display"].to<JsonObject>();
   d["day"] = display::dayLevel();
   d["night"] = display::nightLevel();
@@ -83,6 +100,10 @@ void fillStatus(JsonObject o) {
   if (light::present()) o["lux"] = roundf(light::lux() * 10) / 10;
   data::Weather w = data::weather();
   if (w.ok) o["outdoor_c"] = roundf(w.temp * 10) / 10;
+  char live[settings::kMaxTickers][17];
+  int nl = data::liveSymbols(live, settings::kMaxTickers);
+  JsonArray q = o["quotes_ok"].to<JsonArray>();
+  for (int i = 0; i < nl; i++) q.add(live[i]);
   o["version"] = fwVersion();
   o["boot_state"] = updater::bootState();
   o["update"] = lastCheck;
@@ -130,6 +151,23 @@ void handleSettings() {
       list[n++] = {(screens::Id)id, e["enabled"] | true, (uint16_t)(e["seconds"] | 20)};
     }
     settings::setScreens(list, n);
+  }
+  JsonObject cd = in["countdown"];
+  if (!cd.isNull()) {
+    settings::Countdown cur = settings::countdown();
+    settings::setCountdown(cd["label"] | cur.label, cd["date"] | cur.date);
+  }
+  JsonArray tk = in["tickers"];
+  if (!tk.isNull()) {
+    settings::Ticker list[settings::kMaxTickers];
+    int n = 0;
+    for (JsonObject e : tk) {
+      if (n >= settings::kMaxTickers) break;
+      strlcpy(list[n].symbol, e["symbol"] | "", sizeof(list[0].symbol));
+      strlcpy(list[n].label, e["label"] | "", sizeof(list[0].label));
+      n++;
+    }
+    settings::setTickers(list, n);
   }
   JsonObject d = in["display"];
   if (!d.isNull()) {

@@ -68,9 +68,22 @@ void step(int dir) {
   redraw = true;
 }
 
-uint32_t currentMs() {
+uint32_t secondsMs() {
   int i = settings::indexOf((screens::Id)current);
   return (i < 0 ? 20 : settings::screen(i).seconds) * 1000UL;
+}
+
+int tickerCount() {
+  settings::Ticker t[settings::kMaxTickers];
+  return settings::tickers(t);
+}
+
+// How long the current screen stays: the price screen shows each ticker for
+// its seconds (as Pultwerk01's "seconds each").
+uint32_t currentMs() {
+  uint32_t ms = secondsMs();
+  if (current == screens::Price) ms *= max(1, tickerCount());
+  return ms;
 }
 
 void runUpdate(bool fromButton) {
@@ -101,6 +114,17 @@ void render() {
   if (night && detailUntil && !detail) {
     detailUntil = 0;
     redraw = true;
+  }
+
+  // The price screen steps through the tickers.
+  if (!night && current == screens::Price) {
+    static int lastTicker = -1;
+    int idx = (now - switchedAt) / max(1000UL, (unsigned long)secondsMs());
+    if (idx != lastTicker) {
+      lastTicker = idx;
+      screens::setTicker(idx);
+      redraw = true;
+    }
   }
 
   // What needs a fresh frame: the clock's seconds dot every second in the day,

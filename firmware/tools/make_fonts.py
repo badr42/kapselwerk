@@ -26,9 +26,11 @@ LABEL = " !%'()+,-./:?" + DIGITS + "ABCDEFGHIJKLMNOPQRSTUVWXYZ" + "°·↑↓$�
 # name, file, pixel size, characters. Sizes follow Pultwerk01's slides.
 FONTS = [
     ("kThin124", "Inter-Thin.otf", 124, DIGITS + ":-"),   # the clock
-    ("kThin112", "Inter-Thin.otf", 112, DIGITS + "°-.%"),  # temperature, UV, air quality
-    ("kThin84", "Inter-Thin.otf", 84, DIGITS + ":-.°"),    # sunrise/sunset, prices
-    ("kThin38", "Inter-Thin.otf", 38, DIGITS + ":-.°%"),   # forecast highs, small numbers
+    ("kThin112", "Inter-Thin.otf", 112, DIGITS + "°-.%:"), # temperature, UV, air quality, prayer countdown
+    ("kThin84", "Inter-Thin.otf", 84, DIGITS + ":-.°,"),   # sunrise/sunset, prices
+    ("kThin60", "Inter-Thin.otf", 60, DIGITS + ",.-"),     # long prices
+    ("kThin38", "Inter-Thin.otf", 38, DIGITS + ":-.°%,"),  # forecast highs, small numbers, longest prices
+    ("kLight26", "Inter-Light.otf", 26, DIGITS + "+-−.%"), # price change
     ("kLight15", "Inter-Light.otf", 15, LABEL),            # labels
     ("kLight13", "Inter-Light.otf", 13, LABEL),            # small labels
     ("kRegular11", "Inter-Regular.otf", 11, LABEL),        # tiny print

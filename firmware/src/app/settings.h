@@ -1,5 +1,5 @@
-// Settings changed from the web page and kept across restarts (NVS).
-// For now: which screens rotate, in what order, and for how long each.
+// Settings changed from the web page and kept across restarts (NVS):
+// which screens rotate (order, on/off, seconds), the countdown, the tickers.
 #pragma once
 #include <Arduino.h>
 
@@ -17,8 +17,26 @@ void begin();
 int screenCount();
 const ScreenCfg& screen(int i);
 // Replaces the whole list (order, on/off, seconds) and saves it. Unknown or
-// repeated ids are dropped, missing ones are appended switched off, and the
+// repeated ids are dropped, missing ones (new screens) are appended switched on, and the
 // clock can't be switched off (it is the fallback when nothing else has data).
 void setScreens(const ScreenCfg* list, int n);
 int indexOf(screens::Id id);
+
+// Countdown screen: a label and a date ("YYYY-MM-DD").
+struct Countdown {
+  char label[17];
+  char date[11];
+};
+Countdown countdown();
+void setCountdown(const char* label, const char* date);
+
+// Price screen: up to 8 Yahoo Finance tickers (Pultwerk01's defaults).
+constexpr int kMaxTickers = 8;
+struct Ticker {
+  char symbol[17];
+  char label[13];
+};
+// A copy; safe from any task.
+int tickers(Ticker* out);
+void setTickers(const Ticker* in, int n);
 }  // namespace settings

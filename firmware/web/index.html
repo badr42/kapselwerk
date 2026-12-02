@@ -156,7 +156,7 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
 </header>
 
 <nav><div class="wrap" id="tabs">
-  <a href="#screens">Screens</a><a href="#display">Display</a><a href="#gauge">Gauge</a><a href="#firmware">Firmware</a><a href="#wifi">Wi-Fi</a>
+  <a href="#screens">Screens</a><a href="#display">Display</a><a href="#tickers">Tickers</a><a href="#countdown">Countdown</a><a href="#gauge">Gauge</a><a href="#firmware">Firmware</a><a href="#wifi">Wi-Fi</a>
 </div></nav>
 
 <main class="wrap">
@@ -181,6 +181,19 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
       <div class="row"><div class="grow"><div class="name">Day above</div><div class="desc">A little below what it reads with them on</div></div>
         <div class="inline"><input type="number" id="dayAbove" min="0.1" max="1000" step="0.1" inputmode="decimal"><span class="val">lux</span></div></div>
     </div>
+  </section>
+
+  <section id="tickers">
+    <h2>Tickers</h2>
+    <p class="hint">The Prices screen shows them one after another, up to 8. Yahoo Finance codes: Tadawul shares end in <b>.SR</b>.</p>
+    <div class="card" id="tickerList"></div>
+    <div class="btns"><button class="btn" id="addTicker">Add ticker</button></div>
+    <div class="chips" id="tickerChips"></div>
+  </section>
+
+  <section id="countdown">
+    <h2>Countdown</h2>
+    <div class="card"><div class="split"><label>Label<input type="text" id="cdLabel" class="up" maxlength="16" autocapitalize="characters"></label><label>Date<input type="date" id="cdDate"></label></div></div>
   </section>
 
   <section id="gauge">
@@ -230,6 +243,9 @@ const h = (tag, attrs = {}, ...kids) => {
 };
 let S, CAT, ST = {};
 const STEPS = [3, 5, 8, 10, 12, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600];
+const TICKER_IDEAS = [["2222.SR","ARAMCO"],["1120.SR","ALRAJHI"],["7010.SR","STC"],["AAPL","AAPL"],["NVDA","NVDA"],
+  ["ORCL","ORACLE"],["BTC-USD","BITCOIN"],["GC=F","GOLD"],["EURSAR=X","EUR/SAR"]];
+let draft = [];
 
 /* ---------- api ---------- */
 async function api(path, opts = {}) {
@@ -279,6 +295,7 @@ function renderScreens() {
   S.screens.forEach((sc, i) => {
     const meta = CAT.screens.find(c => c.id === sc.id) || {name: sc.id, desc: ""};
     const isClock = sc.id === "clock";
+    const desc = sc.id === "price" ? `${S.tickers.length} ticker${S.tickers.length === 1 ? "" : "s"} · ${sc.seconds} s each` : meta.desc;
     const step = d => {
       let k = STEPS.findIndex(v => v >= sc.seconds); if (k < 0) k = STEPS.length - 1;
       const n = STEPS[Math.max(0, Math.min(STEPS.length - 1, k + d))];
@@ -295,7 +312,7 @@ function renderScreens() {
         h("input", {type: "checkbox", checked: sc.enabled, disabled: isClock, "aria-label": meta.name,
           onchange: e => { save({screens: S.screens.map(s => s.id === sc.id ? {...s, enabled: e.target.checked} : s)}); renderScreens(); }}), h("span")),
       h("div", {class: "grow pick", onclick: () => { if (sc.enabled) { act("show", sc.id); toast(meta.name + " on the screen"); } }},
-        h("div", {class: "name"}, meta.name), h("div", {class: "desc"}, meta.desc)),
+        h("div", {class: "name"}, meta.name), h("div", {class: "desc"}, desc)),
       h("div", {class: "secs"},
         h("button", {class: "mini", "aria-label": "Shorter", onclick: () => step(-1)}, "−"),
         h("span", {}, sc.seconds + " s"),
@@ -323,6 +340,56 @@ function wireDisplay() {
     save({display: {night_below: n, day_above: d}}, 0);
   };
   $("#nightBelow").onchange = levels; $("#dayAbove").onchange = levels;
+}
+
+/* ---------- tickers (Pultwerk01's) ---------- */
+function renderTickers() {
+  const box = $("#tickerList"); box.replaceChildren();
+  if (!draft.length) box.append(h("div", {class: "empty"}, "No tickers: the Prices screen is skipped."));
+  draft.forEach((t, i) => {
+    const live = (ST.quotes_ok || []).includes(t.symbol.toUpperCase());
+    const commit = () => {
+      const clean = draft.filter(x => x.symbol.trim()).map(x => ({symbol: x.symbol.trim().toUpperCase(), label: (x.label || x.symbol).trim().toUpperCase()}));
+      save({tickers: clean}, 0); setTimeout(renderScreens, 50);
+    };
+    const mv = d => { [draft[i], draft[i + d]] = [draft[i + d], draft[i]]; commit(); renderTickers(); };
+    box.append(h("div", {class: "row"}, h("div", {class: "grow tk"},
+      h("div", {}, h("input", {type: "text", value: t.symbol, placeholder: "2222.SR", "aria-label": "Symbol", autocapitalize: "characters",
+          autocomplete: "off", spellcheck: "false", oninput: e => t.symbol = e.target.value, onchange: commit}),
+        h("div", {class: "state sstate" + (live ? " ok" : ""), "data-sym": t.symbol.toUpperCase()}, t.symbol ? (live ? "● LIVE" : "WAITING FOR DATA") : "")),
+      h("div", {}, h("input", {type: "text", value: t.label, placeholder: "LABEL", maxlength: "12", "aria-label": "Label",
+          autocapitalize: "characters", oninput: e => t.label = e.target.value, onchange: commit}), h("div", {class: "state"}, " ")),
+      h("div", {class: "order"},
+        h("button", {class: "mini", disabled: i === 0, "aria-label": "Up", onclick: () => mv(-1)}, "▲"),
+        h("button", {class: "mini", disabled: i === draft.length - 1, "aria-label": "Down", onclick: () => mv(1)}, "▼")),
+      h("button", {class: "mini", "aria-label": "Remove", onclick: () => { draft.splice(i, 1); commit(); renderTickers(); }}, "×"))));
+  });
+  $("#addTicker").disabled = draft.length >= 8;
+  const chips = $("#tickerChips"); chips.replaceChildren();
+  for (const [sym, label] of TICKER_IDEAS) {
+    if (draft.some(t => t.symbol.toUpperCase() === sym)) continue;
+    chips.append(h("button", {class: "chip", onclick: () => {
+      if (draft.length >= 8) return toast("Eight tickers at most", true);
+      draft.push({symbol: sym, label}); save({tickers: draft.filter(x => x.symbol)}, 0); renderTickers(); setTimeout(renderScreens, 50);
+    }}, "+ " + sym + (label !== sym ? " · " + label : "")));
+  }
+}
+function wireTickers() {
+  $("#addTicker").onclick = () => {
+    if (draft.length >= 8) return;
+    draft.push({symbol: "", label: ""}); renderTickers();
+    const ins = document.querySelectorAll("#tickerList input[aria-label=Symbol]"); ins[ins.length - 1].focus();
+  };
+}
+
+/* ---------- countdown ---------- */
+function renderCountdown() {
+  if (document.activeElement !== $("#cdLabel")) $("#cdLabel").value = S.countdown.label;
+  $("#cdDate").value = S.countdown.date;
+}
+function wireCountdown() {
+  $("#cdLabel").onchange = e => save({countdown: {label: e.target.value.trim().toUpperCase()}}, 0);
+  $("#cdDate").onchange = e => e.target.value && save({countdown: {date: e.target.value}}, 0);
 }
 
 /* ---------- firmware, wi-fi ---------- */
@@ -383,6 +450,11 @@ async function poll() {
     $("#pauseBtn").textContent = ST.paused ? "Resume" : "Pause";
     $("#pauseBtn").classList.toggle("on", !!ST.paused);
     document.querySelectorAll("#screenList .row").forEach(r => r.classList.toggle("current", r.dataset.id === ST.slide_id));
+    document.querySelectorAll("#tickerList .sstate").forEach(el => {
+      if (!el.dataset.sym) return;
+      const live = (ST.quotes_ok || []).includes(el.dataset.sym);
+      el.classList.toggle("ok", live); el.textContent = live ? "● LIVE" : "WAITING FOR DATA";
+    });
     renderStatusBits();
     const up = ST.uptime_s;
     $("#foot").textContent = `Kapselwerk ${ST.version} · ${ST.ip || "offline"} · up ${Math.floor(up / 86400) ? Math.floor(up / 86400) + " d " : ""}${Math.floor(up % 86400 / 3600)} h ${Math.floor(up % 3600 / 60)} min`;
@@ -392,10 +464,10 @@ async function poll() {
 }
 
 /* ---------- start ---------- */
-function renderAll() { renderScreens(); renderDisplay(); }
+function renderAll() { renderScreens(); renderDisplay(); renderCountdown(); }
 async function start() {
   document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(b.dataset.act));
-  wireDisplay(); wireFirmware();
+  wireDisplay(); wireFirmware(); wireTickers(); wireCountdown();
   // highlight the tab of the section in view
   const tabs = [...document.querySelectorAll("#tabs a")];
   const io = new IntersectionObserver(es => es.forEach(e => {
@@ -406,7 +478,8 @@ async function start() {
     try { const st = await api("/api/state"); S = st.settings; CAT = st.catalogue; ST = st.status; break; }
     catch (e) { $("#now").textContent = "Can't reach Kapselwerk, retrying…"; await new Promise(r => setTimeout(r, 3000)); }
   }
-  renderAll(); renderStatusBits(); poll(); refreshScreen();
+  draft = S.tickers.map(t => ({...t}));
+  renderAll(); renderTickers(); renderStatusBits(); poll(); refreshScreen();
   setInterval(poll, 2000);
   setInterval(refreshScreen, 3000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { poll(); refreshScreen(); } });
