@@ -9,7 +9,8 @@
 //
 // Night (the light sensor says the room is dark): a dim red clock; a knob
 // press or turn shows more for 10 s, still dim and red. The OLED is off and
-// the needle doesn't move.
+// the needle doesn't move. At 08:00 it goes to day whatever the room says
+// (light.h morning()).
 //
 // Alarm (alarm.h): hold the knob to set it (turn for the hour, press, turn for
 // the minutes, press; hold again to switch it off). Before it rings the screen
@@ -47,6 +48,7 @@
 
 namespace {
 constexpr uint32_t kNightDetailMs = 10000;
+constexpr int kMorningHour = 8;  // night mode ends at 08:00 every day (Badr, 14 Dec)
 
 bool online = false;
 int current = screens::Clock;
@@ -308,7 +310,16 @@ void loop() {
 
   // The alarm runs on the clock, once it's set
   struct tm lt;
-  if (timeNow(lt)) wake::loop(time(nullptr));
+  bool clockSet = timeNow(lt);
+  if (clockSet) wake::loop(time(nullptr));
+
+  // 08:00: out of night mode, whatever the room says (once a day, so a hand
+  // switch back to night after 8 stays; a restart during 8:xx applies it too)
+  static int morningDay = -1;
+  if (clockSet && lt.tm_hour == kMorningHour && lt.tm_yday != morningDay) {
+    morningDay = lt.tm_yday;
+    light::morning();
+  }
   wake::State as = wake::state();
   static wake::State lastAs = wake::State::Idle;
   if (as != lastAs) {

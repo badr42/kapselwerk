@@ -89,6 +89,11 @@ void toggleManual() {
   manualMode = (want == isNight) ? -1 : (want ? 1 : 0);
   Serial.printf("Manual: %s\n", want ? "night" : "day");
 }
+void morning() {
+  if (!night()) return;
+  manualMode = isNight ? 0 : -1;
+  Serial.println("Morning: day");
+}
 float nightOn() { return onBelow; }
 float dayOn() { return offAbove; }
 

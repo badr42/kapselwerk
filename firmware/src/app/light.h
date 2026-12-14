@@ -28,6 +28,11 @@ bool manual();      // night() is a manual choice (page button or holding RADAR)
 // says night too), forced day when they come on; so the next evening is
 // automatic again. Flipping back clears it at once.
 void toggleManual();
+// Morning (Badr, 14 Dec): at 08:00 the capsule leaves night mode whatever the
+// room says. Day then holds like a manual day: until the lights come on (the
+// sensor agrees), so the evening's lights-off is automatic night again. Does
+// nothing if it is already day.
+void morning();
 
 float nightOn();   // go to night below this (lux)
 float dayOn();     // back to day above this (lux)
