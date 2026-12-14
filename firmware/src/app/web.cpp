@@ -138,6 +138,9 @@ void fillStatus(JsonObject o) {
   for (int i = 0; i < nl; i++) q.add(live[i]);
   o["oled_found"] = oled_view::present();
   o["oled_text"] = oled_view::showing();
+  o["gauge_hold"] = gauge::holding();
+  o["gauge_us0"] = gauge::us0();
+  o["gauge_us100"] = gauge::us100();
   String gl, gv;
   if (gauge::reading(gl, gv)) {
     gv.replace("\x7F", "°");
@@ -319,6 +322,16 @@ void handleAction() {
     wake::stop();
   } else if (!strcmp(name, "alarm_snooze")) {
     wake::snooze();
+  } else if (!strcmp(name, "gauge_hold")) {  // arg 0, 50, 100, or -1 to let go
+    int at = in["arg"] | -2;
+    if (at == -1) gauge::hold(-1);
+    else if (at == 0 || at == 50 || at == 100) gauge::hold(at);
+    else ok = false;
+  } else if (!strcmp(name, "gauge_nudge")) {  // arg {end: 0|100, dir: -1|1, us: 1..100}
+    int us = in["arg"]["us"] | 0;
+    ok = us >= 1 && us <= 100 && gauge::nudge(in["arg"]["end"] | -1, in["arg"]["dir"] | 0, us);
+  } else if (!strcmp(name, "gauge_reset")) {
+    gauge::resetCalibration();
   } else if (!strcmp(name, "update")) updateRequested = true;
   else if (!strcmp(name, "restart") || !strcmp(name, "wifi_forget")) {
     if (!strcmp(name, "wifi_forget")) wifi::forget();

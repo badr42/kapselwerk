@@ -13,6 +13,9 @@ float shown = -1;            // value 0..100 the needle shows; -1 = never set
 uint32_t releaseAt = 0;      // when to stop driving the servo
 constexpr int kServoCh = 2;  // LEDC channel 2 = timer 1 (backlight is 0)
 Metric cur = Outdoor;
+int cal0 = kUs0, cal100 = kUs100;  // saved ends (µs)
+int holdAt = -1;
+uint32_t holdSince = 0;
 
 const char* kIds[kMetrics] = {"outdoor", "humidity", "air", "prayer", "daylight", "ticker"};
 const char* kNames[kMetrics] = {"Outdoor temperature", "Humidity", "Air quality", "Next prayer",
@@ -52,9 +55,19 @@ void servoRelease() {
   pinMode(pins::kServo, INPUT);
 }
 
+int pulseFor(float v) { return cal0 + (int)lroundf((cal100 - cal0) * v / 100); }
+
+void saveCal() {
+  Preferences p;
+  p.begin("misc", false);
+  p.putShort("g_us0", cal0);
+  p.putShort("g_us100", cal100);
+  p.end();
+}
+
 void moveTo(float v) {
   servoAttach();
-  servoWrite(kUs0 + (int)((kUs100 - kUs0) * v / 100));
+  servoWrite(pulseFor(v));
   shown = v;
   releaseAt = millis() + 800;  // time to travel, then let go (Pultwerk01's settle_seconds 0.6)
 }
@@ -169,7 +182,12 @@ void begin() {
   Preferences p;
   p.begin("misc", true);
   uint8_t m = p.getUChar("gauge", Outdoor);
+  int a = p.getShort("g_us0", kUs0), b = p.getShort("g_us100", kUs100);
   p.end();
+  if (a >= kUsMin && a <= kUsMax && b >= kUsMin && b <= kUsMax && a != b) {
+    cal0 = a;
+    cal100 = b;
+  }
   cur = m < kMetrics ? (Metric)m : Outdoor;
 }
 
@@ -185,12 +203,57 @@ void setMetric(Metric m) {
   p.end();
 }
 
+void hold(int at) {
+  if (at != 0 && at != 50 && at != 100) {
+    if (holdAt < 0) return;
+    holdAt = -1;
+    releaseAt = millis();  // let go now; the reading takes over
+    shown = -1;
+    return;
+  }
+  holdAt = at;
+  holdSince = millis();
+  releaseAt = 0;  // keep driving while held
+  servoAttach();
+  servoWrite(pulseFor(at));
+  shown = at;
+}
+
+int holding() { return holdAt; }
+
+bool nudge(int end, int dir, int us) {
+  if ((end != 0 && end != 100) || !dir || us <= 0) return false;
+  int sense = cal100 > cal0 ? 1 : -1;  // which way "right on the dial" moves the pulse
+  int& e = end == 0 ? cal0 : cal100;
+  int n = e + (dir > 0 ? 1 : -1) * sense * us;
+  if (n < kUsMin || n > kUsMax || n == (end == 0 ? cal100 : cal0)) return false;
+  e = n;
+  saveCal();
+  hold(end);
+  return true;
+}
+
+void resetCalibration() {
+  cal0 = kUs0;
+  cal100 = kUs100;
+  saveCal();
+  if (holdAt >= 0) hold(holdAt);
+  else shown = -1;
+}
+
+int us0() { return cal0; }
+int us100() { return cal100; }
+
 bool reading(String& label, String& value) {
   float v;
   return current(v, label, value);
 }
 
 void loop(bool night) {
+  if (holdAt >= 0) {
+    if (millis() - holdSince < kHoldMs) return;  // fitting: stay put, driven
+    hold(-1);
+  }
   if (releaseAt && (int32_t)(millis() - releaseAt) >= 0) {
     releaseAt = 0;
     servoRelease();

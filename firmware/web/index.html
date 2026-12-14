@@ -262,6 +262,19 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
       <div class="row"><div class="grow"><div class="name">Showing now</div><div class="desc" id="gaugeLive">–</div></div></div>
     </div>
     <div class="card" style="margin-top:12px" id="gaugeList"></div>
+    <div class="name" style="margin:22px 2px 4px">Fit the needle</div>
+    <p class="hint">Hold the needle at a mark, then press it onto the shaft pointing there: 0 is far left, 50 straight up, 100 far right. Trim each end with the arrows until it sits on its mark; that is saved. The servo stays on (it may hum) until you press Done, or for 2 minutes.</p>
+    <div class="btns" role="group" aria-label="Hold the needle at">
+      <button class="btn" data-hold="0">Hold at 0</button><button class="btn" data-hold="50">Hold at 50</button><button class="btn" data-hold="100">Hold at 100</button><button class="btn" data-hold="-1" id="holdDone">Done</button>
+    </div>
+    <div class="card" style="margin-top:12px" id="trimCard" hidden>
+      <div class="row"><div class="grow"><div class="name" id="trimTitle"></div><div class="desc" id="trimLine"></div></div></div>
+      <div class="btns" style="padding:0 16px 14px">
+        <button class="btn" data-dir="-1" data-us="35" aria-label="Five degrees left">«</button><button class="btn" data-dir="-1" data-us="7" aria-label="One degree left">‹</button><button class="btn" data-dir="1" data-us="7" aria-label="One degree right">›</button><button class="btn" data-dir="1" data-us="35" aria-label="Five degrees right">»</button>
+      </div>
+    </div>
+    <div class="btns"><button class="btn" id="gaugeReset">Reset both ends</button></div>
+    <p class="hint" id="calLine"></p>
   </section>
 
   <section id="firmware">
@@ -535,6 +548,33 @@ function renderGauge() {
   }
 }
 
+function renderHold() {
+  const at = ST.gauge_hold ?? -1;
+  document.querySelectorAll("[data-hold]").forEach(b => b.classList.toggle("primary", +b.dataset.hold === at && at >= 0));
+  $("#holdDone").disabled = at < 0;
+  const trim = at === 0 || at === 100;
+  $("#trimCard").hidden = !trim;
+  if (trim) {
+    $("#trimTitle").textContent = `Needle held at ${at}`;
+    $("#trimLine").textContent = `Move it until it sits on the ${at === 0 ? "far-left" : "far-right"} mark. ‹ › one degree, « » five.`;
+  }
+  $("#calLine").textContent = ST.gauge_us0 ? `Ends: 0 at ${ST.gauge_us0} µs, 100 at ${ST.gauge_us100} µs.` + (at === 50 ? " 50 sits halfway between them: if it's off, trim the ends." : "") : "";
+}
+function wireGauge() {
+  document.querySelectorAll("[data-hold]").forEach(b => b.onclick = async () => {
+    try { await post("/api/action", {name: "gauge_hold", arg: +b.dataset.hold}); ST.gauge_hold = +b.dataset.hold; renderHold(); setTimeout(poll, 250); }
+    catch (e) { toast(e.message, true); }
+  });
+  document.querySelectorAll("#trimCard [data-dir]").forEach(b => b.onclick = async () => {
+    try { await post("/api/action", {name: "gauge_nudge", arg: {end: ST.gauge_hold, dir: +b.dataset.dir, us: +b.dataset.us}}); setTimeout(poll, 150); }
+    catch (e) { toast("Can't move that end further", true); }
+  });
+  $("#gaugeReset").onclick = async () => {
+    if (!confirm("Put both ends back to the defaults?")) return;
+    try { await post("/api/action", {name: "gauge_reset"}); toast("Ends reset"); setTimeout(poll, 250); } catch (e) { toast(e.message, true); }
+  };
+}
+
 /* ---------- radar (Pultwerk01's) ---------- */
 const RANGES = [5, 10, 15, 20, 30, 40, 50, 75, 100];
 const fmtLL = (lat, lon) => `${(+lat).toFixed(4)}, ${(+lon).toFixed(4)}`;
@@ -635,7 +675,8 @@ function renderStatusBits() {
   $("#lightState").textContent = s.night_manual ? (s.night ? "Night, by hand: until the lights go off" : "Day, by hand: until the lights come on")
     : s.light === "ok" ? (s.night ? "Night: red and dim" : "Day")
     : s.light === "lost" ? "Sensor stopped answering: staying in day mode" : "No light sensor";
-  $("#gaugeLive").textContent = s.gauge_text || "Waiting for data";
+  $("#gaugeLive").textContent = s.gauge_hold >= 0 ? `Held at ${s.gauge_hold} for fitting` : (s.gauge_text || "Waiting for data");
+  renderHold();
 }
 function wireFirmware() {
   $("#updateNow").onclick = () => { act("update"); toast("Checking GitHub: watch the round screen"); };
@@ -698,7 +739,7 @@ async function poll() {
 function renderAll() { renderScreens(); renderDisplay(); renderCountdown(); renderAlarm(); renderRadar(); renderOled(); renderGauge(); }
 async function start() {
   document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(b.dataset.act));
-  wireDisplay(); wireFirmware(); wireTickers(); wireCountdown(); wireAlarm(); wireRadar();
+  wireDisplay(); wireFirmware(); wireTickers(); wireCountdown(); wireAlarm(); wireRadar(); wireGauge();
   $("#files").onchange = e => e.target.files.length && upload([...e.target.files]);
   // highlight the tab of the section in view
   const tabs = [...document.querySelectorAll("#tabs a")];
