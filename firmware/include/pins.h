@@ -34,7 +34,7 @@ constexpr int kServo = 4;
 // Keys. NEXT = the KY-040's push switch, RADAR = the MX switch. Both to GND,
 // internal pull-ups, ~10 ms debounce.
 constexpr int kKeyNext  = 5;
-constexpr int kKeyRadar = 6;
+constexpr int kKeyRadar = 47;  // was 6 until 15 Dec (brief §10 PINS-01)
 
 #if KAPSEL_PLAN_B
 constexpr int kScreenBl  = 13;

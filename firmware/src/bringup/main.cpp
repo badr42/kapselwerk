@@ -263,10 +263,10 @@ static void pinCheck() {
       {pins::kEncClk, "encoder CLK"},   {pins::kEncDt, "encoder DT"},
 #if !KAPSEL_PLAN_B
       {7, "spare"},  {8, "spare"},  {13, "spare"}, {15, "spare"},
-      {41, "spare"}, {42, "spare"}, {47, "spare"},
+      {41, "spare"}, {42, "spare"}, {6, "spare"},
 #else
       {21, "spare"}, {39, "spare"}, {40, "spare"}, {2, "spare"},
-      {41, "spare"}, {42, "spare"}, {47, "spare"},
+      {41, "spare"}, {42, "spare"}, {6, "spare"},
 #endif
   };
   say("\nPin check: each GPIO with its internal pull-up, then pull-down.\n");

@@ -30,7 +30,7 @@ while. Add one unit at a time, with the S3 unplugged each time you wire, and run
 | 1 | OLED on J5 | its pin labels match J5 (GND, VCC, SCL, SDA) | `i`, `o` | 0x3C found, frame and text show, **stays cool** |
 | 2 | GY-302 on J6 | VCC on 3V3, ADDR on GND | `i`, `x` | 0x23 found, lux rises with a light (`q` stops) |
 | 3 | round screen on J4 + six signals | VCC/GND match the tab's labels | `s`, `+`/`-` | pattern upright at rotation 90, backlight dims |
-| 4 | encoder + RADAR on J7, CLK 39, DT 40, SW 5, RADAR 6 | encoder + on **3V3** | `k` | 10 clicks each way = exactly 10; one event per press |
+| 4 | encoder + RADAR on J7, CLK 39, DT 40, SW 5, RADAR **47** (was 6, brief §10 PINS-01) | encoder + on **3V3** | `k` | 10 clicks each way = exactly 10; one event per press |
 | 5 | amp last: VIN **5V**, GND, BCLK 16, LRC 17, DIN 18 | amp alone: **VIN ↔ GND must not beep** (check for a solder bridge between those two adjacent pins) | `z`, `b` | 8 soft rising notes, silent at boot and after |
 
 After each step, `p` (pin check) is a quick health check. Pins whose module is unwired read "free".
