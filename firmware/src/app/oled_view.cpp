@@ -6,6 +6,7 @@
 
 #include "alarm.h"
 #include "data.h"
+#include "gauge.h"
 #include "oled.h"
 #include "pins.h"
 #include "settings.h"
@@ -21,9 +22,9 @@ String lastFrame, nowShowing;
 int shiftX = 0, shiftY = 0;
 uint32_t lastShift = 0;
 
-const char* kIds[kItems] = {"outdoor", "time", "date", "hijri", "prayer", "alarm", "ticker"};
+const char* kIds[kItems] = {"outdoor", "time", "date", "hijri", "prayer", "alarm", "ticker", "gauge"};
 const char* kNames[kItems] = {"Outdoor temperature", "Time", "Date", "Hijri date", "Next prayer", "Next alarm",
-                              "First ticker"};
+                              "First ticker", "Gauge reading"};
 const char* kMonthsShort[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
 const char* kDays[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
 
@@ -116,6 +117,8 @@ bool content(Item it, String& label, String& value) {
       value = b;
       return true;
     }
+    case Gauge:
+      return gauge::reading(label, value);
     default:
       return false;
   }

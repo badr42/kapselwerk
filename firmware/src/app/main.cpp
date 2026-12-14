@@ -4,8 +4,8 @@
 // settings (order and seconds each set on the web page; default clock,
 // weather, forecast, air quality, UV, wind, sun at 20 s; screens with no data
 // yet are skipped). Turning the knob jumps between them; a short press pauses
-// on the current one (press again to resume). The page has the same buttons. The gauge shows the outdoor temperature and the
-// OLED shows the items chosen on the page.
+// on the current one (press again to resume). The page has the same buttons. The gauge and the
+// OLED show what is chosen on the page (gauge.h, oled_view.h).
 //
 // Night (the light sensor says the room is dark): a dim red clock; a knob
 // press or turn shows more for 10 s, still dim and red. The OLED is off and

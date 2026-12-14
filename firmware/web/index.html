@@ -257,9 +257,11 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 calc(4
 
   <section id="gauge">
     <h2>Gauge</h2>
+    <p class="hint">What the needle shows. It moves only by day; at night it stays where it is. Add "Gauge reading" to the small display to see its name and value.</p>
     <div class="card">
-      <div class="row"><div class="grow"><div class="name">Outdoor temperature</div><div class="desc">0 to 50 °C across the dial; still at night.</div></div><div class="val" id="gaugeLive"></div></div>
+      <div class="row"><div class="grow"><div class="name">Showing now</div><div class="desc" id="gaugeLive">–</div></div></div>
     </div>
+    <div class="card" style="margin-top:12px" id="gaugeList"></div>
   </section>
 
   <section id="firmware">
@@ -520,6 +522,19 @@ function renderOledStatus() {
     : ST.night ? "Off for the night" : (ST.oled_text || (S.oled.items.length ? "Waiting for data" : "Nothing chosen: blank"));
 }
 
+/* ---------- gauge ---------- */
+function renderGauge() {
+  const box = $("#gaugeList"); box.replaceChildren();
+  for (const m of CAT.gauge_metrics || []) {
+    const on = S.gauge && S.gauge.metric === m.id;
+    box.append(h("div", {class: "row", role: "radio", "aria-checked": on ? "true" : "false", tabindex: "0", style: "cursor:pointer",
+        onclick: () => { if (!on) { save({gauge: {metric: m.id}}, 0); renderGauge(); } },
+        onkeydown: e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.currentTarget.click(); } }},
+      h("span", {class: "radio" + (on ? " on" : "")}),
+      h("div", {class: "grow"}, h("div", {class: "name"}, m.name), h("div", {class: "desc"}, m.desc))));
+  }
+}
+
 /* ---------- radar (Pultwerk01's) ---------- */
 const RANGES = [5, 10, 15, 20, 30, 40, 50, 75, 100];
 const fmtLL = (lat, lon) => `${(+lat).toFixed(4)}, ${(+lon).toFixed(4)}`;
@@ -620,7 +635,7 @@ function renderStatusBits() {
   $("#lightState").textContent = s.night_manual ? (s.night ? "Night, by hand: until the lights go off" : "Day, by hand: until the lights come on")
     : s.light === "ok" ? (s.night ? "Night: red and dim" : "Day")
     : s.light === "lost" ? "Sensor stopped answering: staying in day mode" : "No light sensor";
-  $("#gaugeLive").textContent = s.outdoor_c != null ? `${Math.round(s.outdoor_c)} °C` : "";
+  $("#gaugeLive").textContent = s.gauge_text || "Waiting for data";
 }
 function wireFirmware() {
   $("#updateNow").onclick = () => { act("update"); toast("Checking GitHub: watch the round screen"); };
@@ -680,7 +695,7 @@ async function poll() {
 }
 
 /* ---------- start ---------- */
-function renderAll() { renderScreens(); renderDisplay(); renderCountdown(); renderAlarm(); renderRadar(); renderOled(); }
+function renderAll() { renderScreens(); renderDisplay(); renderCountdown(); renderAlarm(); renderRadar(); renderOled(); renderGauge(); }
 async function start() {
   document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(b.dataset.act));
   wireDisplay(); wireFirmware(); wireTickers(); wireCountdown(); wireAlarm(); wireRadar();

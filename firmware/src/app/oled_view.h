@@ -9,7 +9,7 @@
 #include <Arduino.h>
 
 namespace oled_view {
-enum Item : uint8_t { Outdoor, Time, Date, Hijri, Prayer, Alarm, Ticker, kItems };
+enum Item : uint8_t { Outdoor, Time, Date, Hijri, Prayer, Alarm, Ticker, Gauge, kItems };  // Gauge: what the needle shows
 const char* itemId(Item i);    // for the page: "outdoor", "time", ...
 const char* itemName(Item i);  // "Outdoor temperature", ...
 int itemFromId(const char* id);

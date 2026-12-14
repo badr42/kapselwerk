@@ -11,6 +11,7 @@
 #include "data.h"
 #include "display.h"
 #include "light.h"
+#include "gauge.h"
 #include "oled_view.h"
 #include "photos.h"
 #include <LittleFS.h>
@@ -94,6 +95,7 @@ void fillSettings(JsonObject o) {
   JsonArray oi = o["oled"]["items"].to<JsonArray>();
   for (int i = 0; i < oled_view::kItems; i++)
     if (oled_view::items() & (1 << i)) oi.add(oled_view::itemId((oled_view::Item)i));
+  o["gauge"]["metric"] = gauge::metricId(gauge::metric());
   settings::Radar rd = settings::radar();
   JsonObject ro = o["radar"].to<JsonObject>();
   ro["home"] = rd.home;
@@ -136,6 +138,11 @@ void fillStatus(JsonObject o) {
   for (int i = 0; i < nl; i++) q.add(live[i]);
   o["oled_found"] = oled_view::present();
   o["oled_text"] = oled_view::showing();
+  String gl, gv;
+  if (gauge::reading(gl, gv)) {
+    gv.replace("\x7F", "°");
+    o["gauge_text"] = gl + " " + gv;
+  }
   o["radar"] = control::radarOn();
   o["radar_source"] = data::radarSource();
   o["night_manual"] = light::manual();
@@ -174,6 +181,13 @@ void handleState() {
     JsonObject e = oc.add<JsonObject>();
     e["id"] = oled_view::itemId((oled_view::Item)i);
     e["name"] = oled_view::itemName((oled_view::Item)i);
+  }
+  JsonArray gc = doc["catalogue"]["gauge_metrics"].to<JsonArray>();
+  for (int i = 0; i < gauge::kMetrics; i++) {
+    JsonObject e = gc.add<JsonObject>();
+    e["id"] = gauge::metricId((gauge::Metric)i);
+    e["name"] = gauge::metricName((gauge::Metric)i);
+    e["desc"] = gauge::metricDesc((gauge::Metric)i);
   }
   fillStatus(doc["status"].to<JsonObject>());
   sendJson(200, doc);
@@ -224,6 +238,12 @@ void handleSettings() {
       if (k >= 0) m |= 1 << k;
     }
     oled_view::setItems(m);
+  }
+  const char* gm = in["gauge"]["metric"];
+  if (gm) {
+    int k = gauge::metricFromId(gm);
+    if (k < 0) return sendError(400, "unknown gauge metric");
+    gauge::setMetric((gauge::Metric)k);
   }
   JsonObject rr = in["radar"];
   if (!rr.isNull()) {
